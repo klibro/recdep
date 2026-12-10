@@ -23,7 +23,7 @@
   --test-fail: #6f3fd6; --test-fail-tint: rgba(111, 63, 214, .10);
   --unit: #c76d00; --unit-tint: rgba(199, 109, 0, .12);
   --unsettled: #0a8696; --unsettled-tint: rgba(10, 134, 150, .11);
-  --lint: #1e8e3e; --lint-tint: rgba(30, 142, 62, .1);
+  --lint: #1e8e3e; --lint-tint: rgba(30, 142, 62, .1); --lint-review: rgba(30, 142, 62, .45);
   --comment: #a57a00; --comment-tint: rgba(196, 146, 0, .12);
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   /* code: CodeMirror's default highlighting (editor.cljs) */
@@ -55,7 +55,7 @@
     --test-fail: #ad8cff; --test-fail-tint: rgba(173, 140, 255, .16);
     --unit: #f5a442; --unit-tint: rgba(245, 164, 66, .16);
     --unsettled: #3cc6d6; --unsettled-tint: rgba(60, 198, 214, .15);
-    --lint: #5cc878; --lint-tint: rgba(92, 200, 120, .14);
+    --lint: #5cc878; --lint-tint: rgba(92, 200, 120, .14); --lint-review: rgba(92, 200, 120, .5);
     --comment: #f0c540; --comment-tint: rgba(240, 197, 64, .15);
     --syn-meta: #a8b0a8; --syn-keyword: #d68cf0; --syn-atom: #7fb2ff; --syn-literal: #6fd39a;
     --syn-string: #ff8f80; --syn-regexp: #ffa45c; --syn-definition: #8fb0ff; --syn-local: #b39cff;
@@ -81,7 +81,7 @@
     --test-fail: #ad8cff; --test-fail-tint: rgba(173, 140, 255, .16);
     --unit: #f5a442; --unit-tint: rgba(245, 164, 66, .16);
     --unsettled: #3cc6d6; --unsettled-tint: rgba(60, 198, 214, .15);
-    --lint: #5cc878; --lint-tint: rgba(92, 200, 120, .14);
+    --lint: #5cc878; --lint-tint: rgba(92, 200, 120, .14); --lint-review: rgba(92, 200, 120, .5);
     --comment: #f0c540; --comment-tint: rgba(240, 197, 64, .15);
     --syn-meta: #a8b0a8; --syn-keyword: #d68cf0; --syn-atom: #7fb2ff; --syn-literal: #6fd39a;
     --syn-string: #ff8f80; --syn-regexp: #ffa45c; --syn-definition: #8fb0ff; --syn-local: #b39cff;
@@ -152,8 +152,8 @@ select.theme { font: inherit; padding: 2px 4px; background: var(--panel); color:
 .formula-bar .fields { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .formula-bar .field { display: flex; gap: 6px; align-items: flex-start; }
 .formula-bar .field label { width: 20px; flex: none; color: var(--muted); padding-top: 4px; text-align: center; }
-/* ƒ / T: edit the cell as a formula or as text */
-.formula-bar .field button.edit-mode { width: 20px; padding: 2px 0; font-size: 12px; line-height: 1.2;
+/* ƒx / () / T: a formula shown as Excel or as Clojure, or the cell as text */
+.formula-bar .field button.edit-mode { width: 22px; padding: 2px 0; font-size: 12px; line-height: 1.2;
   color: var(--muted); border-color: transparent; background: transparent; font-style: italic; }
 .formula-bar .field button.edit-mode.text { color: var(--accent); border-color: var(--accent); font-style: normal; font-weight: 600; }
 .code-editor.text .cm-editor { max-height: 45vh; }
@@ -352,6 +352,8 @@ a.r-wikilink:hover { border-bottom-style: solid; }
 .r-test { font-weight: 600; }
 .r-test.pass { color: var(--good); }
 .r-test.fail { color: var(--test-fail); font-weight: 500; }
+/* what a passing test tests, its message, after the ✓: the sheet's own words, so plain */
+.r-test .said { color: var(--text); font-weight: 400; }
 .r-check.yes { color: var(--good); }
 .r-check.no { color: var(--bad); }
 .r-swatch { display: inline-flex; gap: 4px; align-items: center; font-family: var(--mono); font-size: 11.5px; }
@@ -468,6 +470,35 @@ ul.tree.steps-tree .step.not-run .step-src { color: var(--muted); }
 ul.tree.steps-tree a.step-into { flex: none; white-space: nowrap; font-size: 11.5px; }
 .step-val code { font-family: var(--mono); font-size: 12px; }
 .step-note { color: var(--err); font-size: 11.5px; white-space: nowrap; }
+/* Why this number (P420): the explanation across cells, over the parts */
+ul.tree.why-tree { font-size: 12.5px; }
+ul.tree.why-tree ul { padding-left: 6px; margin-left: 7px; }
+ul.tree.why-tree > li > ul { padding-left: 0; margin-left: 0; border-left: none; }
+ul.tree.why-tree .why { display: flex; gap: 4px; align-items: baseline; padding: 1px 2px; min-width: 0; }
+ul.tree.why-tree .why:not(.root):hover { background: var(--sel-bg); border-radius: 3px; }
+ul.tree.why-tree .why-head { min-width: 0; overflow-wrap: anywhere; }
+ul.tree.why-tree button.why-twisty { flex: none; width: 16px; height: 16px; min-width: 0; padding: 0; line-height: 14px;
+  border: none; background: none; box-shadow: none; color: var(--muted); font-size: 11px; cursor: pointer; }
+ul.tree.why-tree button.why-twisty:hover { color: var(--accent); }
+ul.tree.why-tree button.why-twisty:focus-visible { outline: 2px solid var(--accent); }
+ul.tree.why-tree span.why-twisty { flex: none; width: 16px; }
+ul.tree.why-tree .why-said { font-family: var(--mono); font-size: 12px; }
+ul.tree.why-tree .why-given { color: var(--muted); }
+ul.tree.why-tree .why-value { font-family: var(--mono); font-size: 12px; font-weight: 600; }
+ul.tree.why-tree code { font-family: var(--mono); font-size: 12px; }
+ul.tree.why-tree code.why-text { color: var(--muted); }
+ul.tree.why-tree .why-ref { background: var(--head); border-radius: 3px; padding: 0 3px; }
+ul.tree.why-tree .why-skipped { color: var(--muted); text-decoration: line-through; }
+ul.tree.why-tree .why-note { color: var(--muted); font-size: 12px; }
+ul.tree.why-tree .why-note .why-value { color: var(--text); }
+ul.tree.why-tree .why-working { font-style: italic; }
+ul.tree.why-tree ul.why-parts { border-left: none; margin-left: 0; padding-left: 8px; }
+.why-table { overflow-x: auto; margin: 2px 0; }
+.why-table table { border-collapse: collapse; font-size: 11.5px; }
+.why-table th, .why-table td { border: 1px solid var(--line); padding: 1px 5px; text-align: left; white-space: nowrap; }
+.why-table th { background: var(--head); font-weight: 600; }
+.steps-parts { margin-top: 6px; border-top: 1px solid var(--line); padding-top: 4px; }
+.steps-parts-head { color: var(--muted); font-size: 11.5px; }
 .links { display: flex; flex-wrap: wrap; gap: 6px; }
 .links a { color: var(--accent); font-family: var(--mono); font-size: 12px; }
 .library { display: flex; flex-direction: column; gap: 8px; }
@@ -625,6 +656,21 @@ td.cell.pointing { --tint: inset 0 0 0 9999px var(--point-tint);
   outline: 1px dashed #1a6; outline-offset: -2px; }
 /* (P396) where pointing goes on from while a formula is written */
 td.cell.pick-at { outline: 1px dashed #1a6; outline-offset: -2px; }
+/* the fit the Inspector's ▾ went to, while picking: unmistakable, over
+   any other outline (a precedent's, td.cell.precedent:not(.sel), is more
+   specific than one class: the class repeated outranks it) */
+/* Drawn inside the cell, so nothing beside it covers an edge (outside it,
+   the sticky headings, row numbers and frozen neighbours hid edges) */
+td.cell.fit-shown.fit-shown.fit-shown { outline: 3px solid var(--accent); outline-offset: -3px;
+  animation: fit-shown-a 0.6s ease-in-out 3; }
+td.cell.fit-shown.fit-shown.fit-shown.pulse-b { animation-name: fit-shown-b; }
+/* (a grid or table drawn in the cell covers the cell: outlined too) */
+td.cell.fit-shown .grid-window, td.cell.fit-shown table.grid { outline: 3px solid var(--accent); outline-offset: -1px; }
+td.cell.fit-shown td.cell { --tint: inset 0 0 0 9999px var(--range-tint); }
+@keyframes fit-shown-a { 50% { outline-color: transparent; } }
+@keyframes fit-shown-b { 50% { outline-color: transparent; } }
+td.cell.fit-shown, td.cell.fit-shown-col { --tint: inset 0 0 0 9999px var(--range-tint); }
+.input-fits .fit-list li.shown a { font-weight: 600; }
 .crumbs .picking { padding: 1px 6px; border: 1px dashed #1a6; border-radius: 4px; font-size: 12px; }
 /* a spilled result: one thin frame around the cells it fills */
 td.cell.array-t { --arr-t: inset 0 1px 0 var(--array-edge); }
@@ -661,7 +707,7 @@ td.cell.precedent:not(.sel) { outline: 1px dashed var(--accent); outline-offset:
    right, as Excel's note, smaller, over failing validation's magenta, which
    grows to show round it). Reset on every cell, since a cell inside a marked
    cell's grid would inherit them. */
-td.cell { --mk-name: none; --mk-bad: none; --mk-unit: none; --mk-lint: none; --mk-bound: none; --mk-comment: none; }
+td.cell { --mk-name: none; --mk-bad: none; --mk-unit: none; --mk-lint: none; --mk-bound: none; --mk-comment: none; --mk-found: none; }
 td.cell.named { --mk-name: linear-gradient(135deg, var(--accent) 0 4px, transparent 4px); }
 /* fails its validation: a magenta edge and tint (--bad-shadow, in the shadows
    above), and the magenta corner. A rule with its own :style is drawn with that instead
@@ -671,8 +717,18 @@ td.cell.invalid { --bad-shadow: inset 0 0 0 2px var(--invalid-edge), inset 0 0 0
 td.cell.invalid.invalid-styled { --bad-shadow: 0 0 transparent; }
 /* a units mistake (§25): the value stays */
 td.cell.unit-warn { --mk-unit: linear-gradient(45deg, var(--unit) 0 7px, transparent 7px); }
+/* (P521) a cell Find finds, while its tab shows: underlined (a layer of
+   the marks, so it never covers a cell's frame) */
+td.cell.found { --found-at: 0px;
+  --mk-found: linear-gradient(to top, transparent 0 var(--found-at), var(--unit) var(--found-at) calc(var(--found-at) + 2px), transparent calc(var(--found-at) + 2px)); }
+/* a frame on the cell's edge (the selection, a table's heading line, a
+   compared cell, failing validation, an open edge) would cover it: just inside the frame */
+td.cell.found.sel, td.cell.found.table-head, td.cell.found.differs, td.cell.found.conflicting,
+td.cell.found.invalid:not(.invalid-styled), td.cell.found.open-b { --found-at: 2px; }
 /* worth a second look (§26): the value stays */
 td.cell.lint { --mk-lint: linear-gradient(135deg, var(--lint) 0 7px, transparent 7px); }
+/* (P418) only checks for a review pass (clarity, structure, conventions): paler, smaller */
+td.cell.lint.review { --mk-lint: linear-gradient(135deg, var(--lint-review) 0 5px, transparent 5px); }
 /* given its value by its grid cell's bindings (§6): the bottom-right corner */
 td.cell.bound { --mk-bound: linear-gradient(315deg, var(--accent) 0 7px, transparent 7px); }
 /* a cycle that didn't settle in its rounds (§30): the values stay */
@@ -680,8 +736,16 @@ td.cell.unsettled { --mk-unit: linear-gradient(45deg, var(--unsettled) 0 7px, tr
 /* a comment written on it (§33) */
 td.cell.commented { --mk-comment: linear-gradient(225deg, var(--comment) 0 6px, transparent 6px); }
 td.cell.commented.invalid { --mk-bad: linear-gradient(225deg, var(--invalid) 0 10px, transparent 10px); }
-td.cell.named, td.cell.invalid, td.cell.unit-warn, td.cell.unsettled, td.cell.lint, td.cell.bound, td.cell.commented {
-  background-image: var(--mk-name), var(--mk-comment), var(--mk-bad), var(--mk-unit), var(--mk-lint), var(--mk-bound); }
+td.cell.named, td.cell.invalid, td.cell.unit-warn, td.cell.unsettled, td.cell.lint, td.cell.bound, td.cell.commented, td.cell.found {
+  background-image: var(--mk-name), var(--mk-comment), var(--mk-bad), var(--mk-unit), var(--mk-lint), var(--mk-bound), var(--mk-found); }
+/* (P46) differs from the file compared with: an inset frame, apart from the corners' marks */
+td.cell.differs { outline: 2px solid var(--differs); outline-offset: -2px; }
+td.cell.differs-added { --differs: #2e9d4a; }
+td.cell.differs-changed { --differs: #d08a00; }
+td.cell.differs-moved { --differs: #3a78d0; }
+td.cell.differs-removed { --differs: #c23b3b; outline-style: dashed; }
+/* a merge's conflict to choose: over a comparison's frame */
+td.cell.conflicting { outline: 2px solid #a03cc8; outline-offset: -2px; box-shadow: inset 0 0 0 4px rgba(160, 60, 200, .18); }
 td.cell.aligned .num { text-align: inherit; }
 /* a renderer's layout follows the cell's alignment when its style sets one */
 td.cell.aligned .r-kpi, td.cell.aligned .r-kpi .big .num, td.cell.aligned .r-gauge .label .num,
@@ -832,6 +896,9 @@ button.help-link:hover { text-decoration: underline; }
 .status-bar .calc-pop button:hover { background: var(--head); }
 .status-bar .calc-pop hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
 .status-bar a.calculating.waiting { color: var(--text); }
+/* (P46) a comparison with a file: its count (the list is the side panel's Differences tab) */
+.status-bar .compare-count { font-size: 12px; color: var(--text); text-decoration: none; }
+.status-bar .conflict-count { font-size: 12px; color: #a03cc8; font-weight: 600; text-decoration: none; }
 /* Enter / Edit while the formula bar edits a cell (P32) */
 /* at the right end, after any message: nothing else moves as it comes and goes */
 .status-bar .entry-mode { margin-left: auto; font-size: 12px; padding: 0 6px; border-radius: 3px; border: 1px solid var(--line); color: var(--muted); }
@@ -949,6 +1016,8 @@ table.grid.inline svg.chart { height: 24px; }
 .crumbs a { color: var(--accent); font-family: var(--mono); text-decoration: none; }
 .crumbs a:hover { text-decoration: underline; }
 .crumbs .here { color: var(--text); font-family: var(--mono); font-weight: 600; }
+/* a path's ! between steps, as a formula writes it ($!charts!B9) */
+.crumbs .path-sep { font-family: var(--mono); color: var(--text); }
 /* the grid in view's own step: a click selects it as a whole, as its corner does */
 .crumbs a.here { color: var(--text); }
 .crumbs a.here.on { color: var(--accent); background: var(--sel-bg); border-radius: 3px; padding: 0 3px; }
@@ -967,7 +1036,7 @@ table.grid.inline svg.chart { height: 24px; }
 .param-value, .param-add { font: 12px var(--mono); padding: 1px 4px; border: 1px solid transparent;
   border-radius: 3px; background: transparent; color: var(--text); }
 .param-value:hover, .param-value:focus, .param-add:focus { border-color: var(--line); background: var(--bg); outline: none; }
-.param-value.bound { color: var(--accent); font-weight: 600; }
+.param-value.given { color: var(--muted); }
 .param-value.has-error { color: var(--err); }
 .param-value.locked { cursor: not-allowed; }
 .param-value.locked:hover, .param-value.locked:focus { border-color: transparent; background: transparent; }
@@ -975,6 +1044,7 @@ table.grid.inline svg.chart { height: 24px; }
 .param-remove { border: none; background: none; color: var(--muted); padding: 0 4px; cursor: pointer; }
 /* a formula check on the parameter (§26): the checks' colour, as a cell's corner */
 .param.lint { border-color: var(--lint); box-shadow: inset 3px 0 0 var(--lint); }
+.param.lint.review { border-color: var(--lint-review); box-shadow: inset 3px 0 0 var(--lint-review); }
 .param-fix { font-size: 11px; padding: 0 6px; }
 .param-grid { font: 12px var(--mono); padding: 1px 4px; color: var(--accent); }
 .param-remove:hover { color: var(--err); }
@@ -989,7 +1059,21 @@ table.inputs tr.to-set input.text-field { border-color: var(--lint); }
 /* the input's name and kind never break mid-word; the field takes the rest */
 table.inputs td:not(:last-child) { white-space: nowrap; }
 table.inputs td:last-child { width: 100%; }
-table.inputs td:last-child input { width: 100%; box-sizing: border-box; }
+table.inputs td:last-child input.text-field { width: 100%; box-sizing: border-box; }
+table.inputs td { vertical-align: top; }
+.input-give { display: flex; gap: 2px; align-items: center; }
+.input-give input.text-field { flex: 1; min-width: 0; }
+.fits-toggle { padding: 0 5px; font-size: 11px; line-height: 16px; }
+.fits-toggle.on { background: var(--sel, #e8f0fe); }
+.input-fits { border: 1px solid var(--line); border-radius: 4px; padding: 3px 6px; margin: 2px 0; font-size: 12px; white-space: normal; }
+.input-fits .fit-list { list-style: none; margin: 2px 0 0; padding: 0; max-height: 14em; overflow-y: auto; }
+.input-fits .fit-list li { padding: 1px 0; }
+.input-fits .input-matches { margin-top: 3px; }
+table.inputs .grant { font-size: 11px; color: var(--muted); white-space: nowrap; }
+table.inputs .grant input { width: auto; vertical-align: middle; margin: 0 3px 0 0; }
+.lib-templates { margin: 6px 0; }
+.lib-templates > div > button { margin-left: 6px; }
+.lib-template-list { margin: 3px 0 0; padding-left: 1.2em; }
 input.text-field { font: 12px var(--mono); padding: 1px 4px; background: var(--bg); color: var(--text);
   border: 1px solid var(--line); border-radius: 3px; min-width: 14ch; }
 input.text-field:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
@@ -1018,6 +1102,21 @@ button.grid-link { padding: 0 8px; font-size: 12px; border-radius: 10px; color: 
 .grid-window.windowed > table.grid.inline > thead th.corner { left: 0; z-index: 3; }
 td.cell { scroll-margin-top: 24px; scroll-margin-left: 42px; }
 table.grid.inline td.cell { scroll-margin-top: 16px; scroll-margin-left: 18px; }
+/* Frozen rows and columns cover this much of the main view (measured:
+   draw/set-frozen-tops!), so a cell scrolled into view, in the grid or in
+   one drawn in a cell, stops clear of them. The frozen cells themselves
+   are always in view: moving along them scrolls nothing. */
+.grid-scroll { scroll-padding-top: var(--frz-h, 0px); scroll-padding-left: var(--frz-w, 0px); }
+table.grid:not(.inline) > tbody > tr.frz-r > td.cell { scroll-margin-top: calc(24px - var(--frz-h, 0px)); }
+table.grid.frz-c1:not(.inline) > tbody > tr > td.cell:nth-of-type(-n+1) { scroll-margin-left: calc(42px - var(--frz-w, 0px)); }
+table.grid.frz-c2:not(.inline) > tbody > tr > td.cell:nth-of-type(-n+2) { scroll-margin-left: calc(42px - var(--frz-w, 0px)); }
+table.grid.frz-c3:not(.inline) > tbody > tr > td.cell:nth-of-type(-n+3) { scroll-margin-left: calc(42px - var(--frz-w, 0px)); }
+table.grid.frz-c4:not(.inline) > tbody > tr > td.cell:nth-of-type(-n+4) { scroll-margin-left: calc(42px - var(--frz-w, 0px)); }
+table.grid.frz-c5:not(.inline) > tbody > tr > td.cell:nth-of-type(-n+5) { scroll-margin-left: calc(42px - var(--frz-w, 0px)); }
+table.grid.frz-c6:not(.inline) > tbody > tr > td.cell:nth-of-type(-n+6) { scroll-margin-left: calc(42px - var(--frz-w, 0px)); }
+table.grid.frz-c7:not(.inline) > tbody > tr > td.cell:nth-of-type(-n+7) { scroll-margin-left: calc(42px - var(--frz-w, 0px)); }
+table.grid.frz-c8:not(.inline) > tbody > tr > td.cell:nth-of-type(-n+8) { scroll-margin-left: calc(42px - var(--frz-w, 0px)); }
+table.grid.frz-c9:not(.inline) > tbody > tr > td.cell:nth-of-type(-n+9) { scroll-margin-left: calc(42px - var(--frz-w, 0px)); }
 .links.users { flex-direction: column; gap: 2px; }
 .links .via { font-family: var(--mono); font-size: 11px; }
 
@@ -1110,6 +1209,9 @@ a.flag.test-count { --flag: var(--test-fail); --flag-tint: var(--test-fail-tint)
 a.flag.unit-count { --flag: var(--unit); --flag-tint: var(--unit-tint); --flag-edge: var(--unit); }
 a.flag.unsettled-count { --flag: var(--unsettled); --flag-tint: var(--unsettled-tint); --flag-edge: var(--unsettled); }
 a.flag.lint-count { --flag: var(--lint); --flag-tint: var(--lint-tint); --flag-edge: var(--lint); }
+/* (P418, P439) the count of cells to review, in the status bar and the
+   Outline: a pale edge, no tint, the text green enough to read */
+a.flag.lint-count.review { --flag: var(--lint); --flag-tint: transparent; --flag-edge: var(--lint-review); font-weight: 500; }
 a.flag.comment-count { --flag: var(--comment); --flag-tint: var(--comment-tint); --flag-edge: var(--comment); }
 /* (P368) keys wanted: a key field not given, a web request waiting for one */
 a.flag.key-count { --flag: var(--unit); --flag-tint: var(--unit-tint); --flag-edge: var(--unit); }
@@ -1118,6 +1220,9 @@ a.flag.test-count.pass { color: var(--good); background: none; box-shadow: none;
 .lint-warnings { margin: 2px 0 0; padding-left: 16px; list-style: none; }
 .lint-warnings li { color: var(--lint); }
 .lint-warnings li.ignored { color: var(--muted); }
+.lint-warnings li.review { color: var(--fg, inherit); }
+.lint-warnings li.review .lint-mark { color: var(--lint-review); }
+.lint-warnings .lint-cat { color: var(--muted); font-size: 11.5px; margin-right: 4px; }
 .lint-warnings a { margin-left: 6px; font-size: 11.5px; }
 .unit-warnings { margin: 2px 0 0; padding-left: 16px; color: var(--unit); }
 /* the Inspector's word on a failing validation and an unsettled cycle: in their flags' colours */
@@ -1137,6 +1242,31 @@ ul.go-refs li { display: flex; gap: 6px; align-items: baseline; padding: 2px 4px
 ul.go-refs li:hover { background: var(--head); }
 ul.go-refs code { color: var(--accent); }
 .hint { font-size: 12px; }
+/* (P46) the Conflicts tab: what a merge left to choose */
+.conflicts { display: flex; flex-direction: column; gap: 8px; }
+.conflict { border: 1px solid var(--line, #ddd); border-left: 4px solid #a03cc8; border-radius: 4px; padding: 6px 8px; }
+.conflict.current { background: var(--sel-bg); }
+.conflict p { margin: 4px 0; }
+.conflict dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 10px; margin: 6px 0; }
+.conflict dt { color: var(--muted); }
+.conflict dd { margin: 0; min-width: 0; }
+.conflict pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 160px; overflow-y: auto; font-size: 12px; }
+.conflict-choice { display: flex; gap: 6px; }
+.conflict-refused { color: #b3261e; }
+
+/* (P46) the Differences tab: from the sheet to the file compared with */
+.compare { display: flex; flex-direction: column; gap: 6px; }
+.compare-head { display: flex; gap: 8px; align-items: baseline; justify-content: space-between; }
+.compare-count-line { font-size: 12px; }
+.compare-grid { padding: 6px 0 2px; font-weight: 600; color: var(--muted); }
+.compare-line { display: block; padding: 2px 4px 2px 10px; color: var(--text); text-decoration: none;
+  border-left: 3px solid transparent; border-radius: 0 3px 3px 0; }
+.compare-line:hover { background: var(--head); }
+.compare-line.current { background: var(--sel-bg); }
+.compare-line.added { border-left-color: #2e9d4a; }
+.compare-line.changed { border-left-color: #d08a00; }
+.compare-line.moved { border-left-color: #3a78d0; }
+.compare-line.removed { border-left-color: #c23b3b; }
 .find { display: flex; flex-direction: column; gap: 6px; }
 .find-row { display: flex; gap: 6px; align-items: center; }
 .find-row.options { flex-wrap: wrap; font-size: 12px; }
@@ -1226,21 +1356,25 @@ table.profile-table code { font-size: 11px; color: var(--muted); word-break: bre
 /* ---- Map tab (DESIGN.md §24) ---------------------------------------------- */
 :root { --dm-const: #eef4ea; --dm-const-edge: #86a875; --dm-formula: #eaf1fd; --dm-formula-edge: #6f94d6;
   --dm-grid: #f5eefb; --dm-grid-edge: #9b72c4; --dm-ext: #f2f0eb; --dm-ext-edge: #a39e93;
-  --dm-edge: #a8a399; --dm-chain: #c29200; }
+  --dm-edge: #a8a399; --dm-chain: #c29200;
+  --dm-all: #cfeadb; --dm-some: #fbeec0; --dm-none: #f9d8cc; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) { --dm-const: #222d1e; --dm-const-edge: #7fa36c; --dm-formula: #1e283a;
     --dm-formula-edge: #6f9bea; --dm-grid: #2b2235; --dm-grid-edge: #b08ad8; --dm-ext: #2a2927;
-    --dm-ext-edge: #8a857b; --dm-edge: #6f6b63; --dm-chain: #f0c43c; }
+    --dm-ext-edge: #8a857b; --dm-edge: #6f6b63; --dm-chain: #f0c43c;
+    --dm-all: #1f4a34; --dm-some: #4d4214; --dm-none: #5a2c20; }
 }
 :root[data-theme="dark"] { --dm-const: #222d1e; --dm-const-edge: #7fa36c; --dm-formula: #1e283a;
   --dm-formula-edge: #6f9bea; --dm-grid: #2b2235; --dm-grid-edge: #b08ad8; --dm-ext: #2a2927;
-  --dm-ext-edge: #8a857b; --dm-edge: #6f6b63; --dm-chain: #f0c43c; }
+  --dm-ext-edge: #8a857b; --dm-edge: #6f6b63; --dm-chain: #f0c43c;
+    --dm-all: #1f4a34; --dm-some: #4d4214; --dm-none: #5a2c20; }
 .depmap { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
 .depmap p { margin: 0; }
 .dm-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .dm-spacer { flex: 1; }
 .dm-crumbs a { color: var(--accent); text-decoration: none; font-family: var(--mono); }
 .dm-crumbs b { font-family: var(--mono); }
+.dm-crumbs .path-sep { font-family: var(--mono); margin: 0 1px; }
 .dm-toggle { display: inline-flex; align-items: center; gap: 3px; }
 .dm-summary { display: flex; flex-direction: column; gap: 2px; }
 .depmap a.cell-link { color: var(--accent); font-family: var(--mono); font-size: 12px; text-decoration: none; }
@@ -1257,6 +1391,11 @@ table.profile-table code { font-size: 11px; color: var(--muted); word-break: bre
 .dm-node.grid rect { fill: var(--dm-grid); stroke: var(--dm-grid-edge); stroke-width: 1.6; }
 .dm-node.ext rect { fill: var(--dm-ext); stroke: var(--dm-ext-edge); stroke-dasharray: 4 3; }
 .dm-node.empty rect { fill: none; stroke: var(--dm-ext-edge); stroke-dasharray: 2 2; }
+.dm-node.cover-all rect { fill: var(--dm-all); }
+.dm-node.cover-some rect { fill: var(--dm-some); }
+.dm-node.cover-none rect { fill: var(--dm-none); }
+.dm-node.cover-na rect { fill: var(--bg); }
+.dm-node text.dm-mark { font-size: 13px; }
 .dm-node.chain rect { stroke: var(--dm-chain); stroke-width: 2.2; }
 /* after the chain: a node on it with an error stays red (the chain still
    shows in its arrows) */
@@ -1272,6 +1411,37 @@ table.profile-table code { font-size: 11px; color: var(--muted); word-break: bre
 marker path.arrow { fill: var(--dm-edge); }
 marker path.arrow.chain { fill: var(--dm-chain); }
 marker path.arrow.hi { fill: var(--accent); }
+/* the blocks (P607) */
+/* see-through, so a wire passing under a box isn't taken for one
+   leaving it */
+.dm-node.dm-block rect { fill: var(--dm-grid); fill-opacity: .72; stroke: var(--dm-grid-edge); stroke-width: 1.4; }
+.dm-node.dm-block.grid rect { stroke-dasharray: 5 3; }
+.dm-node.dm-block.host rect, .dm-node.dm-block.gives rect, .dm-node.dm-block.given rect,
+.dm-node.dm-block.ext rect { fill: var(--bg); stroke: var(--dm-ext-edge); stroke-dasharray: 4 3; }
+.dm-node.dm-block.selected rect { stroke: var(--accent); stroke-width: 3; }
+.dm-node.dm-block rect.dm-here { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 4 3; }
+.dm-block-head { stroke: var(--dm-grid-edge); stroke-width: 1; opacity: .6; }
+.dm-node text.dm-block-title { font-weight: 600; font-family: var(--sans, inherit); font-size: 12px; }
+.dm-port { cursor: pointer; }
+.dm-port circle { fill: var(--dm-edge); stroke: var(--bg); stroke-width: 1.5; }
+.dm-port.default circle { fill: var(--bg); stroke: var(--dm-edge); stroke-dasharray: 2 1.5; }
+.dm-port.value circle, .dm-port.formula circle { fill: var(--bg); stroke: var(--dm-edge); stroke-width: 1.8; }
+.dm-port.default text { fill: var(--muted); }
+.dm-node .dm-port text { pointer-events: auto; font-size: 11px; }
+.dm-port:hover text { fill: var(--accent); text-decoration: underline; }
+.dm-edge.dm-wire { stroke-width: 1.6; }
+/* (P609) a wire dragged between ports; a port's wider grip */
+.dm-port circle.dm-hit { fill: transparent; stroke: none; }
+.dm-port:hover circle:not(.dm-hit) { stroke: var(--accent); stroke-width: 2; }
+.dm-band { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 5 3; pointer-events: none; }
+.dm-band.off { display: none; }
+.dm-port.err circle:not(.dm-hit) { fill: var(--err); stroke: var(--err); }
+.dm-port.err text { fill: var(--err); }
+.dm-wired { padding: 4px 8px; border-radius: 4px; background: var(--sel-bg); margin: 2px 0; }
+.dm-wired.refused { color: var(--err); }
+.dm-edge.dm-reach { stroke: var(--err); stroke-width: 1.8; stroke-dasharray: 5 3; }
+.dm-reach-note { color: var(--err); }
+ul.dm-ports { margin: 2px 0; padding-left: 16px; }
 .dm-here { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 4 3; pointer-events: none; }
 .dm-details { border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; display: flex;
   flex-direction: column; gap: 4px; background: var(--panel); }
@@ -1290,14 +1460,16 @@ code.dm-src { font-size: 11.5px; word-break: break-all; }
 .tests-tab .test-summary .fail { color: var(--test-fail); }
 .tests-tab .test-summary .error { color: var(--warn); }
 .tests-tab .test-summary .pass { color: var(--good); }
+.tests-tab p.coverage { margin: 0 0 6px; font-size: 12px; }
 ul.test-list { list-style: none; margin: 0 0 6px; padding: 0; font-size: 12px; }
 ul.test-list li { display: flex; gap: 6px; align-items: baseline; padding: 2px 0; border-bottom: 1px solid var(--line); }
 ul.test-list .icon, .test-case .icon { width: 1.1em; flex: none; text-align: center; font-weight: 700; }
 ul.test-list li.pass .icon, .test-case.pass .icon { color: var(--good); }
 ul.test-list li.fail .icon, .test-case.fail .icon { color: var(--test-fail); }
 ul.test-list li.error .icon, .test-case.error .icon { color: var(--warn); }
-ul.test-list .what { flex: none; }
-ul.test-list .why { color: var(--text); overflow-wrap: anywhere; }
+/* what it tests first, then where (the link, muted, at the end) */
+ul.test-list .what { flex: none; margin-left: auto; padding-left: 6px; color: var(--muted); }
+ul.test-list .why, ul.test-list .said { color: var(--text); overflow-wrap: anywhere; min-width: 0; }
 ul.test-list code.src { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .tests-tab a.cell-link { color: var(--accent); font-family: var(--mono); font-size: 12px; text-decoration: none; }
 .tests-tab a.cell-link:hover { text-decoration: underline; }
@@ -1464,6 +1636,12 @@ td.cell.span-drag.span-drag-bad { --tint: inset 0 0 0 9999px var(--err-bg); outl
 table.grid th.col-head.shown { box-shadow: inset 0 -3px 0 var(--accent); }
 table.grid th.row-head.shown { box-shadow: inset -3px 0 0 var(--accent); }
 .inspector .comment-field { display: flex; gap: 4px; align-items: flex-start; }
+/* Options: configuration folded in the formula bar (recdep.ui.options) */
+.inspector .options-view .option-group + .option-group { margin-top: 6px; }
+.inspector .options-view table.options { width: 100%; }
+.inspector .options-view input.option { width: 100%; box-sizing: border-box; font-family: var(--mono); font-size: 11.5px; }
+.inspector .options-view textarea.option.data { display: block; width: 100%; box-sizing: border-box; resize: vertical;
+  font-family: var(--mono); font-size: 11.5px; white-space: pre; overflow-x: auto; }
 .inspector .comment-field textarea { flex: 1; min-width: 0; box-sizing: border-box; resize: vertical; max-height: 16em; overflow-y: auto;
   font: inherit; font-size: 12.5px; line-height: 1.35; padding: 3px 5px;
   border: 1px solid var(--line); border-left: 3px solid var(--comment); border-radius: 3px;
@@ -1557,6 +1735,9 @@ table.grid th.row-head.shown { box-shadow: inset -3px 0 0 var(--accent); }
 .examples-pop { width: 340px; }
 .examples-pop button.example { display: flex; flex-direction: column; gap: 2px; white-space: normal; }
 .examples-pop button.example .muted { font-size: 11.5px; }
+.export-pop { width: 340px; }
+.export-pop button.example { display: flex; flex-direction: column; gap: 2px; white-space: normal; }
+.export-pop button.example .muted { font-size: 11.5px; }
 /* a dialog over everything: opening a library file */
 .modal-back { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.25); display: flex;
   align-items: flex-start; justify-content: center; padding-top: 12vh; }
@@ -2067,6 +2248,8 @@ pre.repl-error { color: var(--err); }
   overflow: hidden; text-overflow: ellipsis; border: 1px solid transparent; background: none; cursor: pointer; }
 .shelf-tab .shelf-row:hover { border-color: var(--accent); }
 .shelf-tab .shelf-row.picked { border-color: var(--accent); }
+.shelf-tab .shelf-row.block-row { white-space: normal; }
+.shelf-tab .block-refused { display: block; }
 .shelf-tab .shelf-template.picked { border: 1px solid var(--accent); border-radius: 4px; padding: 6px 8px; margin: 4px 0; }
 .shelf-tab .shelf-misses { font-size: 12px; margin: 2px 0 4px; }
 .shelf-tab .shelf-misses summary { cursor: pointer; }
@@ -2245,6 +2428,10 @@ select.steps-add.ready { outline: 2px solid var(--accent); outline-offset: 1px; 
 .param-takes-choice.set { color: var(--text); border-color: var(--accent); }
 .param-refused { color: var(--err); font-size: 11px; margin-left: 6px; max-width: 40em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .param-binding { font-family: var(--mono, monospace); font-size: 12px; }
+.param-about { font-style: italic; font-size: 12px; font-family: inherit; color: var(--muted); padding: 1px 4px; border: 1px solid transparent; border-radius: 3px; background: transparent; margin-left: 4px; }
+.param-about:hover, .param-about:focus { border-color: var(--line); background: var(--bg); color: var(--text); outline: none; }
+.param-about:placeholder-shown { width: 6.5em; }
+.input-about { font-size: 11px; white-space: normal; }
 .param .input-matches { margin-left: 6px; }
 .param .input-matches .warn { color: var(--warn); }
 .param .grant { margin-left: 6px; font-size: 11px; color: var(--muted); white-space: nowrap; }
@@ -2278,16 +2465,34 @@ select.steps-add.ready { outline: 2px solid var(--accent); outline-offset: 1px; 
 .sheet-tabs .tab-lock svg.icon { width: 11px; height: 11px; display: inline-block; }
 .sheet-tabs .tab-lock.off { color: var(--warn); }
 
-/* Compile to a function… (P409) */
-.modal.compile { max-width: 860px; width: 90vw; }
-.modal.compile .compile-about { display: block; margin: 6px 0; }
-.modal.compile .compile-about input { display: block; width: 100%; margin-top: 2px; }
-.modal.compile .compile-replace { display: block; margin: 6px 0; }
-.modal.compile .compile-cells { border-collapse: collapse; margin: 6px 0; font-size: 12px; }
-.modal.compile .compile-cells th { text-align: left; padding: 6px 4px 2px; font-weight: 600; }
-.modal.compile .compile-cells td { padding: 1px 6px 1px 4px; }
-.modal.compile .compile-refusals { color: var(--error, #c0392b); font-size: 12px; }
-.modal.compile .compile-code { max-height: 280px; overflow: auto; font-size: 11px; background: var(--bg-2, rgba(0,0,0,.04));
-  border: 1px solid var(--line); padding: 6px; white-space: pre; }
-.modal.compile .compile-name-problem { color: var(--error, #c0392b); font-size: 11px; }
-.modal.compile .compile-default.off { color: var(--muted, #999); }
+/* Compile to a function… (P409): a side tab while it's open, the sheet in sight to select the inputs on */
+.compile-panel { font-size: 12.5px; }
+.compile-panel h3 { margin: 0 0 8px; font-size: 14px; }
+.compile-panel .compile-target { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; margin: 6px 0; }
+.compile-panel .compile-about { display: block; margin: 6px 0; }
+.compile-panel .compile-about input { display: block; width: 100%; box-sizing: border-box; margin-top: 2px; }
+.compile-panel .compile-replace { display: block; margin: 6px 0; }
+.compile-panel .compile-section { font-weight: 600; margin: 10px 0 4px; }
+.compile-panel .compile-section .muted { font-weight: normal; }
+.compile-panel .compile-search { width: 100%; box-sizing: border-box; margin: 2px 0 6px; }
+.compile-panel .compile-group { margin: 4px 0 8px; }
+.compile-panel .compile-group-head { display: flex; gap: 6px; align-items: center; font-weight: 600; margin-bottom: 2px; }
+.compile-panel .compile-row { padding: 1px 0; }
+.compile-panel .compile-line { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.compile-panel .compile-tick-space { display: inline-block; width: 13px; flex: none; }
+.compile-panel .compile-addr { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.compile-panel .compile-value { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.compile-panel .compile-default { flex: none; white-space: nowrap; }
+.compile-panel .compile-default.off { color: var(--muted, #999); }
+.compile-panel .compile-naming input { flex: 1 1 auto; min-width: 0; }
+.compile-panel .compile-more, .compile-panel .compile-note { font-size: 11.5px; margin: 2px 0 6px 19px; }
+.compile-panel .compile-copied { font-size: 12px; margin: 6px 0; padding: 5px 8px; border-left: 3px solid var(--warn); }
+.compile-panel .compile-refusals { color: var(--error, #c0392b); font-size: 12px; }
+.compile-panel .compile-refusals ul { margin: 2px 0 6px; padding-left: 18px; }
+.compile-panel .compile-name-problem { color: var(--error, #c0392b); font-size: 11px; margin-left: 19px; }
+.compile-panel .compile-code-box summary { cursor: pointer; margin: 8px 0 4px; font-weight: 600; }
+.compile-panel .compile-code { max-height: 320px; overflow: auto; font-size: 11px; background: var(--bg-2, rgba(0,0,0,.04));
+  border: 1px solid var(--line); padding: 6px; white-space: pre; margin: 0; }
+.compile-panel .compile-buttons { position: sticky; bottom: -10px; display: flex; gap: 6px; justify-content: flex-end;
+  padding: 8px 0 10px; margin-top: 6px; background: var(--panel); border-top: 1px solid var(--line); }
+.compile-panel .compile-buttons button.primary { border-color: var(--accent); color: var(--accent); }
