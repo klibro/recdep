@@ -99,7 +99,8 @@ used wherever a cell step can: `subtotal`, `subtotal:tax_rate`,
   Names of functions the grid can call (Clojure's core, or a library the
   grid sees), special forms, ref-shaped strings (`B5`, `u1`, `re`) and duplicates are refused with a message.
   The threading macros (`->`, `some->`, `map->Foo`, …) never parse as refs.
-* **Renaming rewrites what used the name.** Give a named cell another
+* **Renaming rewrites what used the name**, and says which formulas
+  followed. Give a named cell another
   name (the Inspector's Name field, the name box, a parameter's rename)
   and every reference that meant it says the new name: formulas (`rate`,
   `..!rate`, `B5!rate`, `inner!rate`, a range's ends), renderers, format
@@ -108,8 +109,17 @@ used wherever a cell step can: `subtotal`, `subtotal:tax_rate`,
   A `rate` that means another grid's cell, or a header, is left alone.
   It's one undo step, and on a big sheet it's prepared without freezing
   the page (§3).
-  - Keywords in a formula aren't references: `(call loan {:rate 0.1})`
-    keeps `:rate`, and reports the missing input.
+  - A key given to a call of the cell's grid names that cell, so it
+    follows too: `(call loan {:rate 0.1} :payment)`, `instance`,
+    `assert-case`, `what-if`, `goal-seek`, `optimize`. Keywords anywhere
+    else are data and stay. So do keys in a map built elsewhere and only
+    then passed to a call (a library function's `(call g (merge {:rate
+    0.1} more))`), as it can't be told which grid that is: the rename
+    says where they are (*:rate is still written in run-it, in the
+    library of $ …: where it does, write :r*), so you can change them.
+  - A local of the old name in a formula that also reads the cell stays:
+    in `(map (fn [{:keys [rate]}] rate) rate)` only the last `rate` is the
+    cell.
   - If a formula has a local of the new name that would take the
     reference (`(let [rate2 1] (* rate 2))`, renaming `rate` to `rate2`),
     the rename is refused, naming the cell.
@@ -134,7 +144,8 @@ used wherever a cell step can: `subtotal`, `subtotal:tax_rate`,
 Always 2-D: a vector of rows, each a vector of values (`nil` for empty cells),
 even for a single row or column. Excel's functions take them as they are
 (`(SUM A1:C3)`, `(AVERAGE B:B)`); the standard library's `cells`, `nums`
-and `column` flatten them for Clojure's own.
+and `column` flatten them for Clojure's own. A table's column read by its
+heading, `orders!qty`, needs none of these: it's its values (§19).
 
 * If an endpoint is before the start on either axis (e.g. `ub:u1` evaluated on
   row 1), the range is empty: `[]`. This makes "everything above me" work on
@@ -195,10 +206,31 @@ and `column` flatten them for Clojure's own.
   function, so its argument fails before it runs: `(ISERROR (nth [] 3))`
   is `#ERR`; use `IFERROR` (or Clojure's `try`) around a part that may
   fail.
+* **What `IFERROR` hides, and what it doesn't.** It's there to hide
+  errors, so check that what it hides is what you mean it to. It gives
+  its second argument when the first is one of Excel's errors (`#DIV/0!`,
+  `#N/A` …) or working it out fails. That hides mistakes in it too, such
+  as units that don't fit: `(IFERROR (+ "5 km" "3 kg") 0)` is 0. If the
+  first argument is only a cell, a range or a path, any error in those
+  cells is hidden, and so is a wrong reference: `(IFERROR A1 0)`,
+  `(IFERROR G1!ratee 0)`. It doesn't hide:
+  * RecDep's errors (`#ERR`, `#UNIT` …) in cells that the first argument
+    works with: `(IFERROR (+ 1 A1) 0)` shows them as `#UP`, though it
+    hides A1's `#DIV/0!`;
+  * a wrong reference in a calculation, `(IFERROR (+ 1 Z99) 0)`;
+  * a function that doesn't exist, `(IFERROR (foo 1) 0)`;
+  * the formula running out of time.
+
+  `iferror` is the same. `IFNA` handles only `#N/A`, a lookup that found
+  nothing, and any other error, a unit error among them, still shows.
+  For dividing by 0, test for it: `(IF (= n 0) "0 GBP" (/ x n))`, with
+  x's unit for the 0.
 * **Excel's error values say why.** Hovering a cell showing `#N/A`,
   `#DIV/0!` … says why it was made, where RecDep knows, else what
   the code means, and whether it was made there or read from a cell
-  holding it; so does the Inspector, under the value, and Steps' summary:
+  holding it, in a range too, and then which cell it was made in (nothing
+  is said when that can't be told); so does the Inspector, under the value
+  (each cell named a link), and Steps' summary:
   * `#VALUE!` from an operator or a function reading a number: "the text
     "abc" isn't a number"; from a condition: "the text "maybe" isn't
     TRUE or FALSE";
@@ -231,7 +263,8 @@ and `column` flatten them for Clojure's own.
     refusing what it was given.
   * `#NAME`: a name that isn't there: a typo, a function from another
     grid's library, `Math/sqrt`.
-  * `#REF`: a reference off the grid, or a `REF!` left where a reference
+  * `#REF`: a reference off the grid (the message says where it lands
+    and the grid's size), or a `REF!` left where a reference
     was deleted or moved off the grid by a copy (§5).
   * `#ERR`: the formula failed while running (`(nth [] 3)`, a `throw`).
   * `#CYCLE`, `#TIME` (§8), `#SPILL` (§13), `#UNIT` (§25), and `#UP`:
@@ -292,7 +325,10 @@ and `column` flatten them for Clojure's own.
   compared with a `1 h` one are both TRUE, and neither is less. Whole
   numbers are compared exactly. Lookups, `COUNTIF`, `SUMIF` and `between`
   do the same. Clojure's `=`, `distinct`, sets and map keys compare
-  numbers exactly, so compare amounts with `==`. `=` stays Clojure's
+  plain numbers exactly, so compare them with `==`. Amounts with a unit
+  are one item there when they're the same amount to 12 significant
+  digits: `(distinct [60 min, 1 h])` has one, and so do a set, a group,
+  and a step that removes duplicates, groups or filters with `=`. `=` stays Clojure's
   equality, because vectors, maps and keywords need structural comparison and
   `(== A1:A9 "x")` has to broadcast. `^` is the reader's metadata
   character, so Excel's `^` is `POWER`; its postfix `%` is `(/ x 100)`.
@@ -406,27 +442,50 @@ and `column` flatten them for Clojure's own.
 
 ## 4. Renderers
 
-**Units in a renderer's options** are as in a formula: a plain number is
-in base units, a quantity is written as text, `(data-bar "50 km")`, and a
-bound read from cells (`(MAX B2:B9)`) is already in base units, whatever
-the cells show. Controls work the same way (`(slider "0 km" "20 km" "0.5
-km")`), though without a step they step by one of the cell's unit (a
+**Drawings work with plain numbers.** A chart, a gauge, a heat colour,
+a data bar, stars or a traffic light draws the cell's numbers as the
+cell shows them, so its bounds are plain numbers in that unit: `(gauge 0
+100)` on a cell in kg runs from 0 to 100 kg, and `(data-bar 3)` on a km
+cell is full at 3 km. A bound written with a unit (`"10 km"`) is refused,
+saying so. A bound read from cells of amounts takes their number in the
+cell's unit, `(gauge 0 (/ (MAX B2:B9) "1 km"))`, which is what the
+gallery and the refine panel write. Amounts in a cell with no unit of its
+own are drawn in their own (the first one's, for a list), never in
+metres for kilometres; a plain number beside them there, two kinds in
+one picture, or a temperature difference beside temperatures say so in
+place of the drawing.
+**Controls** read their options as a formula does (`(slider "0 km" "20
+km" "0.5 km")`), though without a step they step by one of the cell's unit (a
 km, not a metre), and `number-input` shows and takes the number in the
 cell's unit; a validation rule's bounds read quantities too, `(between
 "0 km" "10 km")`.
 What a control writes keeps the cell's unit: `set-by-ref` and
-`update-by-ref` take numbers as values (base units) and write them in the
-cell's declared unit, or with the unit its value was typed in (`7 km`),
-so `(update-cell! ctx 'l1 #(+ % 1))` on a km cell adds a metre rather than
-rereading 5001 as kilometres. `duration` takes a cell with a time unit
-(s, min, h) as that time, a plain number as seconds; `file-size` takes
-bytes, which is what a data unit (B, kB, MB) holds.
+`update-by-ref` write a quantity in the cell's declared unit when it's
+of its kind, else with its own (`7 km`), so `(update-cell! ctx 'l1 #(+ %
+"1 km"))` on a km cell adds a kilometre; `#(+ % 1)` is an error, as in a
+formula. A plain number a control writes into a cell with a unit is in
+that unit, as typing it is: 7 written into a km cell is 7 km. `duration`
+takes a time (90 min, 1.5 h) as that time, and a plain number in the
+cell's unit, or as seconds in a cell without one; `file-size` takes a
+data size (1.5 MB) the same way, a plain number being bytes without a
+unit. Given a length, either says it can't draw one. The small charts
+(`bars`, `sparkline`, `bar-list`, `pie`, `histogram`…) draw a list's
+amounts in one unit, the cell's or else the first's, and say so when
+the list holds two kinds.
 
 The predefined set lives in the **standard library**, shared by every
 sheet (§14); a grid's own library can add more. Cell formulas can use
 library functions too. Renderers and renderer makers are marked
 `^:renderer` (`(defn ^:renderer plain …)`), which is how the Renderer
 field's completion tells them from other functions (§12).
+
+**A link to a cell.** `(cell-link B2)` draws a cell's value as a link: a
+click goes to B2, and Back returns. If B2 only shows another cell (its
+formula is one reference, `=$!price`), the click goes on to that one. In
+a rule over a column, write the reference as a formula in the rule's
+first cell would be copied down: `(cell-link $E2)` on A2:A20 links each
+name in A to what its own row's E shows. Unlike a `[[B2]]` in a note, it
+follows its cell when rows and columns are inserted.
 
 **A renderer's options can read cells**: `(heat 0 (MAX B2:B20))` colours
 each cell against the column's largest value, a heat map over cells that
@@ -692,8 +751,8 @@ placing one is the drop.
 
 **Using it**
 
-* Select several cells and open the **Shelf** tab (or right-click →
-  *Functions, views, charts and templates…*), which follows the selection: *As one
+* Select several cells and open the **Shelf** tab (on a whole column,
+  right-click → *Sort, filter and group by this column…*), which follows the selection: *As one
   chart* offers the charts of the selection, drawn from its values:
   * a table under a row of headings (`Month`, `Sales`): its columns, as
     the gallery charts such a value (§4): columns, a line, a pie (a few
@@ -868,7 +927,9 @@ too. The Shelf tab offers them, each with its answer for the selection.
 * **Your own:** a function marked `^:summary` in a grid's library or My
   library is offered too, called as a formula calls it, `(spread
   B2:B9)`: given the range as rows of values (`[[10] [20] [30]]`, as
-  any formula is; the standard library's `cells` flattens them), its
+  any formula is), or a table's column by its heading as its values
+  (`[10 20 30]`, §19); the standard library's `cells` gives the values
+  of either. Its
   `:caption` naming its tile and `:aka` words found by the search.
 
   ```clojure
@@ -929,9 +990,9 @@ selection labels for them.
 
 **Using it**
 
-* **Put grid … on the shelf…** (cell menu, or the Shelf tab's button)
-  on a cell holding a grid, or
-  on any cell inside one (a right-click inside a grid drawn in place, or
+* **Put grid … on the shelf…** (the Shelf tab's button, under *The shelf*)
+  with a cell holding a grid selected, or
+  any cell inside one (a click inside a grid drawn in place, or
   zoomed into it, selects a cell of it): asks for a name (the grid's own,
   by default), and keeps a copy, as Save grid writes it, in the browser,
   as My library is kept; the Shelf tab opens on it. References reaching
@@ -950,7 +1011,8 @@ selection labels for them.
   columns sized to fit the tile), each cell by its own renderer and
   number format (a calendar shows as the calendar), and under it which
   input the selection wires to what (*amount ← $B$1*, *years (its own)*,
-  *(2 of 3)*). Its own numbers say what sort of thing it is; your
+  *(2 of 3)*). Its card shows, too, what placing a copy gives an input by
+  name: *symbols ← shares!symbol, as it's placed*. Its own numbers say what sort of thing it is; your
   values come in once you pick it.
 * **Picking a template** (a click on its tile, or its line in *The
   shelf*) opens its card at the top of *For this selection*: its tile again, now worked out with your
@@ -998,12 +1060,15 @@ selection labels for them.
   own value is a table, or text for a number. An input left unwired
   keeps the template's own value, and is flagged (below).
 * **Placing** is as for views and charts (a click, a drag to size,
-  arrows, Enter, Esc; the grid grows if it's full), the block the size
-  of its display area (else its whole grid) and a header row, at most
-  12 × 6. The new cell holds a copy of the template (as Insert does: its
-  library, its tests, its display area), its inputs bound by the grid
-  cell's formula (`{:amount $B$1 :years $B$2}`, §6), drawn in place,
-  `(grid-view)`, and named after the template when the name is free:
+  arrows, Enter, Esc; the grid grows if it's full). A copy takes one
+  cell unless you make it bigger: on one cell it's a link to its grid
+  (on \$, a sheet tab of its own); dragged out or grown with
+  Shift+arrows, it's drawn in place, `(grid-view)`, over the cells
+  marked. With one empty cell selected, it starts in that cell. The new
+  cell holds a copy of the template (as Insert does: its library, its
+  tests, its display area), its inputs bound by the grid cell's formula
+  (`{:amount $B$1 :years $B$2}`, §6), and named after the template when
+  the name is free:
   one undoable step. The Inspector opens on it, its *Inputs* showing
   each binding, and the unwired ones' fields to bind; a message says
   what was wired.
@@ -1023,7 +1088,7 @@ selection labels for them.
   An instance (§21) follows its template, by name: `(instance colstats
   {:data $B$2:$B$9})`. If a template of that name is in scope already
   and the same, it's used; else the sheet takes a copy of the shelf's,
-  held in its top grid's margin (⚙ Parameters shows it as `▦ template`,
+  held in its top grid's margin (the Library tab's Templates shows it,
   *follows the shelf's*), which every instance uses, and which follows
   the shelf's changes (§35). The wired inputs are the instance's
   overrides, written in its formula, where any input can be given as
@@ -1075,6 +1140,78 @@ selection labels for them.
   or by its name when it has one. It works for all three ways of placing. Inline won't place a
   template whose unwired input has sample data as its own value (a grid,
   or rows of values): the card says to wire it first.
+
+### The block library: blocks served with RecDep
+
+Below the shelf, the Shelf tab lists *Block library*: blocks served
+with RecDep, ready to use. They are the two examples' blocks: the share
+portfolio's (its settings, shares, exchange rate, prices, trades,
+holdings, performance and one share up close) and the project plan's
+(its settings, resources, tasks and roles, a working calendar, a
+timesheet, the scheduler, baselines, tracking, the Gantt, the load and
+its two views, the next project and schedule risk). Each example is
+built from them: placed on an empty sheet and given their inputs, they
+are the example again.
+
+* **Each line** says what the block takes and gives, and what it's for.
+  A block that asks the web says which sites first, and which keys they
+  need: *prices · asks api.twelvedata.com and finnhub.io (keys finnhub,
+  twelvedata)*. Those are the sites it asks as it comes, with its own
+  inputs: given others (prices told to use Yahoo through a relay) it
+  may ask another. One that uses the sheet's database says so too
+  (*keeps rows in daily_prices; reads daily_prices*, §53). The tab's
+  search finds a block by any of these.
+* **Those that fit your selection come first**, saying how. Select a
+  value or a table and the blocks taking it are listed first (*prices ·
+  takes provider* for settings' provider; *holdings · takes rates* for
+  the exchange rates); select a block's input and those giving what it
+  takes (*exchange_rate · gives rates* for holdings' rates). A block
+  counts when what each says fits and says more than a bare kind (a
+  table's columns, one of listed values, text of a form, a unit, a
+  concept), or their names are alike; what's known not to fit never
+  counts, so a key's name isn't offered as a provider. A block from
+  elsewhere naming things otherwise is found the same way: one taking a
+  time zone, called *tz*, is listed for settings' market zone as *takes
+  market_zone as tz*.
+* **Click one** to place it as you place a template: its outline is
+  one cell, in the empty cell you selected (else beside the selection),
+  or where you click. Enter places it there, a link to it (on \$, a
+  sheet tab); make the outline bigger to have it drawn there. It's
+  a copy of the block, your sheet's own: change it as you like, and
+  nothing changes it from elsewhere. It keeps its name (*prices*) unless
+  the grid already has one, then it's *prices_copy*.
+* **Each says what it takes and gives.** Every input of a library's
+  block says what it takes, and every output what it gives (*prices'
+  quotes*: a table of symbol, price, previous and as of), so a wire to
+  or from it can be judged before its answer comes. A block that
+  doesn't say is left out when the library is written (`recdep library
+  --from` lists it and what it leaves unsaid), and refused if it's
+  picked. What an output gives is written from its value when the
+  library is written (a dropdown's: one of the values it lists), marked
+  `:seen true`: it's what the block's sample gave, so given other things
+  the block may give other columns or kinds, and that's no error. A cell
+  may say it itself in the sheet's text (`:gives`, in the words `:takes`
+  uses, without `:seen`): that's a promise, checked as it runs, an error
+  where it isn't kept.
+* **Text that's one of a list, or of a form.** An input taking text can
+  say which: one of listed values (*prices' provider*: Finnhub, Twelve
+  Data or Yahoo through a relay), or text of a form, a schedule as
+  `every` reads one, a time zone or a web address. Then a wire bringing
+  other text is refused whatever its name: settings' *finnhub_key* holds
+  the key's name, not a provider, and a time zone isn't a relay's
+  address. An output can say the same, so a wire is judged before its
+  value comes; plain text given to one of listed values is judged once
+  it has one.
+* **Then give it its inputs.** The Inspector opens on its cell, its
+  inputs listed. Those that say what they take and find one thing in
+  the sheet named as them are given it already (§6, *Given when it's
+  placed*); give the rest with ▾. Until then each works on the block's
+  own sample, flagged ◤. The message says
+  where the block came from and the sites it asks, now that it's placed.
+* The library isn't the shelf: nothing of it is kept in the browser, and
+  a formula naming *prices* doesn't take it.
+* **On a server you sign in to**, *Blocks on this server* is above it: the
+  blocks people there have published (§57, *Publishing blocks*).
 
 ### The library file: My library, the shelf and saved steps on disk
 
@@ -1187,12 +1324,18 @@ bare (`heat`), draws `#RENDER` saying how to call it. So does `(heat)`:
 with no zero-argument arity it's taken as the renderer `heat`, since
 two-argument makers can't be told from `(fn [v ctx])` by their arity.
 
+**What a renderer can't draw.** A sheet may come from someone else, so
+nothing it draws can run a script: the usual HTML and SVG elements are
+drawn, but `iframe`, `script`, `style`, `object` and the like show
+`#RENDER`, saying so, and a link whose address is a script loses its
+address. Nor can a formula use JavaScript.
+
 Predefined (each documented in the Library tab's Reference; renderers
 written bare, makers called with options, though either spelling works):
 
 | kind | renderers |
 |------|-----------|
-| numbers and text | `plain` (in the cell's number format and unit), `(compact)`, `file-size`, `duration`, `(truncate n)`, `code`, `html` (value *is* hiccup), `markdown` (`(markdown "template")` for a record or a table's rows, §56), `note` (markdown set close, for notes), `link`, `(image)`, `check`, `swatch`, `(badge)` |
+| numbers and text | `plain` (in the cell's number format and unit), `(compact)`, `file-size`, `duration`, `(truncate n)`, `code`, `html` (value *is* hiccup), `markdown` (`(markdown "template")` for a record or a table's rows, §56), `note` (markdown set close, for notes), `link`, `(cell-link B2)` (a link to a cell), `(image)`, `check`, `swatch`, `(badge)` |
 | combining | `(render-if pred then else)`, `(tooltip text)` |
 | indicators | `(progress)`, `(data-bar hi)`, `(heat lo hi)`, `(trend)`, `(traffic-light lo hi)`, `(stars)`, `(kpi label)`, `(gauge lo hi)` |
 | collections | `table` (a 2-D value as a read-only grid; a table of row maps with a header row, §19), `(table-of inner)`, `size` (a range as "3×2 range", kept in its cell), `heatmap`, `bullets`, `numbered`, `key-values` (a map as keys and values; a grid's values as its named cells, labelled by the text to their left and in their own formats, or laid out as in the grid when it has no names) |
@@ -1351,7 +1494,8 @@ Renderers use the variables, so they follow too; charts redraw.
   as in Excel (a spilled value there isn't a cell to copy).
 * **Number format, renderer and style** edits apply to the whole selection.
   Delete (and Backspace) clears the cells' contents, as Excel's does:
-  values, formulas and grids go; names, renderers (a drop-down, a
+  values, formulas and grids go (it says how many cells went with a
+  grid); names, renderers (a drop-down, a
   toggle), formats and comments stay. On cells holding nothing it says
   so, and what stayed. The cell menu has *Clear contents* (Delete's) and,
   under *Clear ▸*, *Clear all* (contents, formatting, comments and names
@@ -1367,7 +1511,8 @@ Renderers use the variables, so they follow too; charts redraw.
   put in), Shift-arrows grow a range (`=A3:A4`), and typing `+` then
   an arrow points again from the cell you're writing. A click right
   after a reference you pointed at replaces it too, so you can keep
-  clicking until it's the one you want. A click on a cell picks that
+  clicking until it's the one you want. To change a reference already
+  there, select it in the formula bar and click a cell. A click on a cell picks that
   cell whatever it shows: a date picker, a slider, a toggle or a button
   in it doesn't act, and a grid's link (`▦ 4×2 grid ›`) picks the grid.
   Double-click a grid's cell to go into it and pick one of its cells
@@ -1443,6 +1588,8 @@ weeks, its heading row along the top.
 * **A table's heading row is frozen** to start with (a grid with *Row 1
   is headers*, §19): scroll down a long table and its headings stay.
   Unfreeze to let it scroll.
+* Moving about, or jumping to a cell, never leaves the active cell
+  under them.
 * Up to 9 columns can be frozen. It works in the grid you're in (the
   main view), big grids too. A grid drawn in a cell scrolls with the
   sheet, so it's frozen only when you zoom into it.
@@ -1484,7 +1631,8 @@ Paste modes, as in Excel's Paste Special (right-click a cell):
   outline until Esc. The system clipboard gets tab-separated values, each
   as the cell shows it (a date as `2026-11-07`, money as `$1,234.50`), and
   text from other apps pastes as numbers, dates (with a date format) or
-  strings.
+  strings. A cell with line breaks or tabs in it is one cell either way,
+  as in Excel.
 * Values that can't be written back as Clojure (functions, errors) are
   skipped with a message.
 * One copied cell pasted onto a selection fills it; a block goes at the
@@ -1681,7 +1829,10 @@ deleted lines:
   `(set-cell! ctx 'B1 …)` in one handler) makes one step: one Undo takes
   all of it back, as for a form typed into the REPL.
 * Ctrl-Z / Ctrl-Y (or Ctrl-Shift-Z) work anywhere except inside the
-  formula/library editors and input cells, which keep their own text undo.
+  formula/library editors and input cells, which keep their own text undo
+  (the formula bar's goes back as far as the start of the edit). The
+  toolbar's Undo, pressed while you type in a cell, takes back what
+  you're typing.
   After you click a button in a cell, its cell is selected and the grid
   has the keyboard again: Ctrl-Z, the arrows and typing work at once.
 * At most 200 steps; history lives for the session and isn't saved.
@@ -1887,7 +2038,15 @@ formulas, renderers, styles and names.
   in; the name box says where in it: `A1`, or `hike!A2` in a grid drawn
   inside it, not the whole path again. A path typed there is read from
   the grid you're in first (`hike!A2`), then from the top grid
-  (`basics!A1`); `$!` starts at the top always. Beside its size, the
+  (`basics!A1`); `$!` starts at the top always. It takes what a formula
+  reads as a reference: `$B$4`, a whole column `B:B`, a column by its
+  heading `orders!qty`, a parameter by its name `loan!rate`. A place
+  that isn't there is refused, saying what you likely meant. A new name
+  names the cell you're on, and the status bar says so, with the way to
+  go to a cell instead: a cell of that name in another grid, or a small
+  `b5` typed for B5. The box emptied, then Enter, takes away the name
+  of the cell you're on, as clearing the Inspector's Name field does.
+  Beside its size, the
   breadcrumb says what's protected in the grid you're in, with the lock
   that turns protection off (§47).
 * **A name, and its address beside it.** Wherever RecDep names a cell,
@@ -1961,9 +2120,10 @@ other values: see §7.
 * **The file's name.** Save opens the system's save dialog (Chrome,
   Edge: the File System Access API), the name and folder yours, the
   sheet's or the grid's name suggested (`sheet.redn`, the grid
-  cell's name, or its address, `E15_C1.redn`). The file is
-  remembered for the visit: the next Save writes back to it with no
-  dialog (its tooltip says where), **Save as…** (beside Save once there's
+  cell's name, or its address, `E15_C1.redn`). The sheet's file is
+  remembered, over a reload too: the next Save writes back to it with no
+  dialog (after a reload the browser may ask once whether RecDep may
+  edit it; a grid's file is remembered for the visit only) (its tooltip says where), **Save as…** (beside Save once there's
   a file) picks another, and a sheet opened with **Open** (its open
   dialog) is saved back to the file it came from (an Excel workbook
   isn't: Save writes a sheet). The sheet and each grid saved on its own
@@ -2001,8 +2161,25 @@ other values: see §7.
   * CSV / TSV: RFC 4180 — quoted fields may hold the
     separator, line breaks and doubled quotes; the separator (comma, tab or
     semicolon) is detected from the first line. Numbers become numbers,
-    `true`/`false` booleans, dates and times dates (with a date format,
-    as typed), everything else text; blank fields stay empty;
+    TRUE and FALSE (in any case) booleans, dates and times dates (`2026-11-07`,
+    `14:30`, with a date format, as typed), a percentage as typed (`12%`
+    is 0.12 shown `0%`), everything else text; blank fields stay empty.
+    A unit isn't read (`5 km` stays text): give the column its unit.
+    * **A number that would change stays text**, as it's written: one
+      with leading zeros (`007`, `0012`), one with more digits than a
+      number keeps (a 20-digit account), and a `+` before seven digits
+      or more (a phone number; `+2` is 2). When such a value is in a
+      column of nothing but digits (below its first row), it's a column
+      of IDs, and all of it stays text, so one ID matches another.
+    * A date whose day and month could be either way round
+      (`03/04/2026`) isn't guessed: it stays text, and so do `1,200.50`
+      and `$5`.
+    * It says how many numbers, dates and texts it read, which columns
+      it kept as text and why, and which columns of text look like dates
+      or numbers.
+    * Text pasted from another program is read the same way (and a
+      quantity, `240 km`, as typed), as is a CSV promoted from the Data
+      tab (§34);
   * an Excel workbook (`.xlsx`): its contents page, with every sheet a
     grid inside it (§17).
 
@@ -2019,18 +2196,21 @@ nothing inside it mentions what's around it.
 **Using it**
 
 * **Inputs are parameters.** A grid's inputs are its parameters: named
-  values, or tables, in its margin, above its cells (⚙ Parameters, in
+  values, or tables, in its margin, above its cells (⚙ Inputs, in
   the bar over the grid, shows them). The value a parameter holds is its
   *default* (a table's rows, its *sample*), so the grid works on its
   own. Its named cells inside are its own, its data and workings, never
   inputs; the named ones are its *outputs*. A cell inside can show a
   parameter by holding just its name (`amount`): an instance's card then
   shows the parameter there, to type into.
-* **What a parameter takes.** Beside each parameter in ⚙ Parameters,
+* **What a parameter takes.** Beside each input in ⚙ Inputs,
   *takes anything* (or *takes any table*) is a choice: a value parameter
   takes numbers, whole numbers, dates, text, TRUE or FALSE, lists, or
-  numbers at least or between bounds you type, or a table of a shape in
-  scope, a built-in one (a calendar) or one of your own (a route): its
+  numbers at least or between bounds you type (said in the sheet's
+  text, also one of listed values, `{:kind :one-of :values ["Finnhub"
+  "Twelve Data"]}`, or text of a form, `{:kind :text :form :time-zone}`:
+  `:schedule`, `:time-zone` or `:web-address`, shown here as said), or
+  a table of a shape in scope, a built-in one (a calendar) or one of your own (a route): its
   own value then becomes a sample of the shape (its headings and an
   example row, to fill in), so the grid still works on its own. A
   table parameter takes any table or a shape. A whole grid given where a
@@ -2039,18 +2219,70 @@ nothing inside it mentions what's around it.
   else it's given, bound from outside, by an
   instance's formula, or as its own default or sample, is refused: the
   parameter is an error saying why (*shapes!trip!⚙pts (B25!B8!⚙pts) takes a route: row 2's x is
-  "abc": a route's x holds numbers*), shown beside it in the strip, and
+  "abc": a route's x holds numbers*), shown where it's given (under it
+  in ⚙ Inputs, for its own; under its field in its cell's Inputs), and
   nothing in the grid computes with it. Strict: a table needs the
   shape's needed columns, and every value in a column the shape gives a
   kind must be of it (a blank is fine). Lookups, IDs and dates on or
   after another column aren't checked here; the table's own cells flag
   those. A parameter taking dates is given a date format if it has none.
-* **What fits, offered.** While nothing gives a parameter that says
-  what it takes one, or what does is refused, the strip lists beside it
-  what in the sheet fits: the tables of its shape (*fits: hike*), or the
-  named values of its kind, nearest first. A click binds it.
-* **Values as they're formatted.** A parameter's value shows in the
-  strip as its number format says, as a cell would: a date as a date
+* **What a parameter is, in words.** Beside each parameter's value,
+  *what it is…* takes a line saying what to put in it, for whoever gives
+  it one: *The shares to pick from, by symbol as the price service
+  knows them (AAPL): a list, or a column of them.* Enter keeps it. It's
+  the parameter's comment (§33), so it travels with the grid, and an
+  instance's Inputs in the Inspector show it under the input's name. It
+  isn't counted among the sheet's comments. What it takes is checked;
+  the words aren't: say what the check can't (that a symbol is the
+  price service's, not a company's name). A table parameter's columns
+  are best said by a shape of your own (§19: *Shapes of your own*),
+  whose Means says each one: the share portfolio's share sheet takes
+  `quotes`, *a stock_quote*, and `closes`, *a daily_price*, shapes it
+  defines in its last two rows, so a table that isn't one is refused,
+  naming the columns it needs.
+* **What fits, offered.** For an input that says what it takes, ▾
+  beside its field in its cell's Inputs lists everything in the sheet
+  that fits: the tables of its shape (*hike (B5)*), or the named values
+  of its kind (taking lists, the tables' columns too), those named as
+  the input is first (*provider* for provider, *symbol* for symbols),
+  then nearest first, each a click to go and look; picking, they're
+  underlined, and a click on one gives it. A cell named as the input
+  that's still waiting for its answer from the web is listed too, said
+  so: what it takes is checked once the answer comes. For an input that
+  doesn't say what it takes, ▾ lists only what's named as it.
+  Of several named alike, a table's column that holds each value once
+  (its *Each value once* rule: the shares' symbols, not a quote table's
+  copy of them) is the one given when a block is placed; with two such,
+  it's left to you.
+* **What doesn't fit isn't given.** Typing in an input's field
+  something it doesn't take (a name, *settings!provider*, for prices'
+  *symbols*, which takes a list) is refused: the field keeps what you
+  typed, and the message says why, so you can change it or pick with
+  ▾. An instance's input on its card is refused the same way. Only
+  what's known not to fit is refused: a formula with no value yet is
+  given, and checked as it runs.
+* **Given when it's placed.** Placing a copy of a block (from the shelf
+  or the Block library), each input that says what it takes is given
+  the one thing in the sheet named as it that fits: the share
+  portfolio's prices, placed after its settings and shares, is given
+  *symbols ← shares!symbol*, *provider ← settings!provider* and *relay ←
+  settings!relay*, and the message says so. It works the other way
+  too: placed after
+  holdings, trades gives holdings its trade log (*holdings' trade_log ←
+  trades!trade_log, named as it*), when that's the one thing named as
+  the input that fits; an input you've given something keeps it. A
+  cell in error is given too (as the sheet is while half built, or when
+  a request fails), unless it says it gives something that doesn't fit:
+  the message says *it has an error now*, and what it gives is checked
+  once it's put right. A column is given only when it holds each value
+  once: a trade log's *symbol* column, a symbol for each trade, isn't
+  the list of symbols, and is left for ▾. When two things are named
+  alike (once prices is placed, its tables have *symbol* columns as
+  well as the shares), or nothing is, the input is left flagged ◤, for
+  you to choose with ▾. An input that doesn't say what it takes is never
+  given just because a name matches.
+* **Values as they're formatted.** A parameter's value shows in
+  ⚙ Inputs as its number format says, as a cell would: a date as a date
   (*4 Jan 2027*), a currency as money, whether it's its own or given.
 * **Make parameter.** Right-click a named value or table inside a grid
   → *Make … a parameter*: it moves to the margin under its name (a table
@@ -2064,7 +2296,7 @@ nothing inside it mentions what's around it.
   named for that reason would be an output (a template's tile, a recorded
   test case) or, holding a value typed in, an input to wire. One
   character, chosen with the name, is all the packaging there is: no
-  switch to set. Left out: the ⚙ Parameters strip's wiring, a template's inputs
+  switch to set. Left out: the Inspector's Inputs, a template's inputs
   and outputs on the shelf, what *Record a case* records, the tables a
   block's input is offered (a table so named, or inside a grid so named:
   the Project plan's Baselines block keeps its comparison in `_compare`,
@@ -2107,6 +2339,22 @@ nothing inside it mentions what's around it.
   cells are. A parameter holds a value, not a formula (bind it from
   outside instead), and can't be the end of a range. Names are shared
   with the grid's cells.
+* **Grids out of the way.** A working table or an analysis can be kept
+  in its grid's margin too, so that it takes no cell: right-click its
+  cell → **Keep … in the margin**. It's still a sheet, worked out and
+  read by name as before (`side!A1`), and is neither an input nor a
+  template. One of `$` keeps its tab (§36). One of a grid inside has a
+  link in the bar above that grid, *in its margin: side*. A grid takes
+  them along when it's copied, called or saved.
+  * It needs a name, as nothing else reaches it there: you're asked for
+    one if it has none. Formulas reading it by address (`C4!A1`) are
+    rewritten to its name, and the message says how many. One meant to
+    be filled down (`C4!A1`, `C5!A1` …) then reads the same grid in
+    every row.
+  * To put it back, right-click an empty cell of the same grid → **Put
+    here, from the margin ▸** and choose it. Undo takes back either move.
+  * It can't be drawn among cells from there: keep one that's read
+    beside other cells in a cell.
 * **Copying** the grid cell carries its bindings, shifted as any formula
   (`{:total A1}` pasted one row down and one right is `{:total B2}`);
   inserting and deleting rows rewrites them, a deleted target becoming
@@ -2126,7 +2374,7 @@ nothing inside it mentions what's around it.
   overrides written in as values, so the grid's calls work on their own.
   Bound again after Insert, the binding wins over the copy. References
   out of the template are listed with the grid's (*Reaches out*, and
-  Save grid's warning), since the copy would break them. The strip shows
+  Save grid's warning), since the copy would break them. ⚙ Inputs shows
   such a parameter as `▦ B12!B2` (given; a click goes to the template) or
   `▦ template` (its own, a template held there, §35; a click opens it, as an instance's ⧉ link and the
   Inspector's name link do). Inside, it's an ordinary grid, to read and
@@ -2154,7 +2402,21 @@ nothing inside it mentions what's around it.
     `basics!tax_rate`; written afresh when that wouldn't read the same
     cells, as for `..!A1:..!C3`), and every reference inside the grid to the same
     cells is rewritten to the input: `tax_rate`, or `..!tax_rate` from a
-    grid deeper inside. One undoable step.
+    grid deeper inside. That's in formulas and tests, and in renderers
+    (`(dropdown $!shares!symbol)`) and rules (a column's *one of
+    $!shares!symbol*) too. One undoable step.
+  * **A table is one input.** A reference to a table, or a column of one
+    (`$!prices!quotes!price`, `$!shares!symbol`), makes the table the
+    input: `quotes`, bound to `$!prices!quotes`, and every reference to
+    it or its columns inside the grid reads through it
+    (`(XLOOKUP ticker quotes!symbol quotes!price)`). Its sample is the
+    table's heading row and first two rows, with its columns' number
+    formats and units, so the grid works on its own. Make input on
+    another column of a table that's an input already rewrites it
+    through that input, asking nothing.
+  * **A renderer's or a rule's reference** is offered too: the
+    right-click's *Make input from $!shares!symbol…* on a cell drawn
+    `(dropdown $!shares!symbol)`, or holding *one of* it.
   * A reference in a binding (a grid inside, bound from its grid) makes
     an input one grid further out: repeat to bring a value through
     several levels. A grid read this way (a template, `$!loan!B2`) is
@@ -2164,8 +2426,8 @@ nothing inside it mentions what's around it.
   a table input). Placing the block (Insert, or the shelf as a copy)
   then binds it by what the sheet's tables are: one said to be that
   concept is bound at once (or, with several, the one named as the
-  input is), and Insert's message says so. Otherwise its chip in the
-  block's ⚙ Parameters lists what could be it: a table said to be it; one
+  input is), and Insert's message says so. Otherwise its cell's Inputs (the
+  Inspector, ▾) list what could be it: a table said to be it; one
   whose columns fit but which says nothing (*cal is capacity*: binding
   it says so); one that fits once a column is renamed (*booked,
   renaming Taken to Takes*: bound through the renames, which the
@@ -2208,18 +2470,18 @@ nothing inside it mentions what's around it.
   (§54): the plan as its team sees it, the dates to set, where it
   stands, the Gantt and the task picked in it, with resources, tasks
   and load as its sheets. *Advanced*, beside Home under the grid, shows the rest: a
-  project plan built from blocks (§46, *The project plan*): a working calendar, a
-  timesheet, a scheduler, baselines, tracking, a Gantt, two loading
-  views and a next project, each a self-contained grid saying what it
-  takes and gives. The sheet holds the resources, the tasks and the
-  dates, and binds each block's inputs to them or to another block's
-  outputs: open a block and its ⚙ Parameters show each input, what it
-  takes and what it's bound to; its body holds only its own data and
-  workings. Tracking's time spent is the timesheet's effort,
-  summed by task in its binding; the two loading views take the same
-  load, so either can replace the other. Its tasks ask for people in
+  project plan built wholly from blocks (§46, *The project plan*): its
+  settings, resources, tasks and roles, a working calendar, a
+  timesheet, a scheduler, baselines, tracking, a Gantt, the load and two
+  views of it, a next project and schedule risk, each a self-contained
+  grid saying what it takes and gives. Each block's inputs are given
+  another block's outputs, named alike: select a block's cell and its
+  Inputs show each input, what it takes and what it's given; its body
+  holds only its own data and workings. Tracking takes the timesheet's
+  effort and sums it by task itself; the two loading views take the
+  same load, so either can replace the other. Its tasks ask for people in
   three ways: by name (Resource), by role (Role: any one of the role's
-  people, from the sheet's Roles table, where Ana is a designer and a
+  people, from the Roles block, where Ana is a designer and a
   developer), or as a follow-on (Follows on: whoever got that task).
   The Scheduler block takes the roles as pools and the timesheet's
   effort, from which it works out who is on each task begun; its plan's
@@ -2247,25 +2509,44 @@ nothing inside it mentions what's around it.
     aren't judged against it. A rule of a grid inside it is held to the
     same: a lookup's column out of it (*one of ..!..!tasks!id*) doesn't
     apply, and its rule says *reaches out of B27, a self-contained
-    block…* in the Rules tab and on the column's heading.
+    block…* in the Rules tab and on the column's heading. A renderer
+    of a cell inside it is held to the same: `(dropdown $!shares!symbol)`
+    isn't drawn, and the cell says *reaches out of share (B11), a
+    self-contained block, by $!shares!symbol*; draw it from an input
+    (`(dropdown symbols)`) instead.
   * **An input's columns are what's bound to it.** A table input's
     column, `tasks!id` (from a grid inside the block, `..!tasks!id`),
     reads the table bound to the input, not its sample: in a formula,
     and as the column a lookup picks from, so a block's Timesheet can
     take the tasks and pick its Task from them. Unbound, it's the
-    sample's column again.
+    sample's column again. Rules you give the sample apply to the bound
+    table's columns of the same headings, in whatever order it has them;
+    one that can't (its test names the cell `A2`, say, and the columns
+    are in another order) applies to nothing, and the Rules tab and
+    `check` say why.
+  * **Its grid shows what it's given.** Open a table input's grid and
+    you see the table bound to it, and a formula reading a cell of it
+    (`tasks!B2`) reads that table's; while what's bound waits for an
+    answer or is in error, the grid is empty and what reads it says so.
+    The sample is kept aside and comes back when nothing is bound: to
+    change it on the page, take the binding away, change the sample, and
+    bind the table again. A fragment given to `recdep apply` changes the
+    sample's cells as they are, the binding staying.
   * **Its code writes only inside it.** A button or control in it
     writing a cell out of it (`(set-cell! ctx "..!A1" 0)`, or one of its
     bound inputs, from another cell) is refused when pressed, saying so.
+    A link to a record of the sheet's (§53) isn't its code: a click on
+    one is your own pick at the record's page, so a block's table can
+    open the sheet's records, where its column is one of that table's.
   * **What you type through it reaches outside only where you allow
     it.** Typing into a bound input inside a block (or a control on one,
     a date picker on its own cell) would write the cell it's bound to,
     outside, and so would typing into a view inside it showing that
     input's table (a plan's Task, read from the tasks bound in): that's
     refused until you tick *views may change it* beside the input's
-    binding in the grid's *⚙ Parameters*, off by default. It's said as
+    binding in the grid cell's *Inputs* (Inspector), off by default. It's said as
     soon as you start (a key typed, F2, a double-click, a click in the
-    formula bar, the ▾, the input's field in *⚙ Parameters*), naming the
+    formula bar, the ▾, the input's field in its *Inputs*), naming the
     block and the cell it would write, so nothing typed is lost; until
     then the view's cells aren't marked as writing back. Ticked, it
     writes there, the cell's own rules applying.
@@ -2288,48 +2569,69 @@ nothing inside it mentions what's around it.
 
 **In the app**
 
-* **The parameter strip.** *⚙ Parameters* in the breadcrumb shows or
-  hides the parameters of the grid you're working in, in a strip above
-  it (shown by itself when the grid has some): the grid in view, or,
-  while the active cell is inside a grid drawn in place that has
-  parameters, that one (*Parameters of J2*), as the Outline lists them,
-  so a template a grid keeps (one Insert kept, say) is seen, and removed,
-  where it is. Each is `name = value`: edit the value
-  and Enter; × removes it (undoably); double-click the name to rename it
-  (formulas using it, and the bindings giving it a value, follow the new
-  name, as for cells, §2). *+ name =
-  value* adds one. While writing a formula, clicking a parameter's name
-  inserts it (`B2!rate` from outside the grid). A value only: a formula
-  typed there is refused, with a pointer to binding it instead. The
-  formula checks (§26) look at parameters too: one nothing reads, or one
-  whose binding reaches out of a self-contained grid, is marked in the
-  strip (with *Make input* for the latter), counted with the rest, and
-  the status bar's ◤ link opens the strip to it.
+* **The Inputs dialog.** *⚙ Inputs (3)* in the breadcrumb says how many
+  inputs the grid you're working in has, and opens or closes them, as
+  its author declares them, in a dialog over the grid: those of the grid
+  in view, or, while the active cell is inside a grid drawn in place
+  that has inputs, of that one (*Inputs of J2*). Each has a row, which
+  scroll when they don't all fit: its name; its own value (its default,
+  used where nothing gives it one; a table's, its sample, *▦ sample · 2
+  rows*, to open and change; while it's given a table, *▦ given · 2
+  rows* opens that); *what it is…* (what to put in it, for whoever gives
+  it one; hover for all of a long one); and what it takes. The sheet
+  behind the dialog works as ever, so it can stay open while you try
+  values: drag it by its title off the cells you want to see. × or
+  *⚙ Inputs* again closes it. Edit the value and Enter; × removes it (undoably); double-click
+  the name to rename it (formulas using it, and the bindings giving it a
+  value, follow the new name, as for cells, §2). *+ name = value*, at the
+  bottom, adds one. While writing a formula, clicking an input's name inserts it
+  (`B2!rate` from outside the grid). A value only: a formula typed there
+  is refused, with a pointer to binding it instead. The formula checks
+  (§26) look at inputs too: one nothing reads, or one whose sample
+  reaches out of a self-contained grid, is marked there (with
+  *Make input* under the latter), counted with the rest, and the status
+  bar's ◤ link opens the dialog. What the grid is given isn't
+  here: that's set where it's placed, at its cell (below). Its tests
+  grid is in the Tests tab, and the templates it holds in the Library
+  tab.
 * **Bound inputs** have a corner mark (bottom right) and say what binds
   them in their tooltip. The formula bar shows the value they get, not
   their default; typing a value writes it where the binding reads, when
   that's one cell holding a value (and says so), and is refused
   otherwise, pointing to the binding. Delete, paste and fill over a
   selection leave bound inputs' sources alone, and say so; their defaults are set
-  in the Inspector. A bound parameter's value in the strip works the same way,
-  drawn in the accent colour.
-* **⚙ Parameters, where inputs are set.** Open the grid: each parameter
-  in its strip shows its default (a table: *▦ table · 21 rows*, to open
-  and change its sample), what it takes when it says (*a load*), and,
-  beside ←, what the grid's cell gives it: a field holding the binding
-  (a formula written in the grid cell's place; Enter changes that entry
-  of the cell's map, one undoable step; blank unbinds it). When nothing
-  gives a parameter that takes a concept, or what gives it stopped
-  fitting, the offers are there too; for a block, *views may change it*
-  is the edit grant. The Inspector, on the grid's cell, says it in a
-  line (*1 parameter, 1 given (load ← load)*) with a button opening the
-  strip. The map is edited in place, as text: the other entries,
-  comments and layout stay as written, a new entry goes on a line of its
-  own in a map written a line each, and an entry taken out goes with its
-  line and its comment (the views' and panels' options and instances'
-  overrides are edited the same way). The grid cell's formula, in
-  the formula bar, is the same map, to edit whole.
-  *Names here* lists parameters as such; clicking one shows the strip.
+  in the Inspector. In ⚙ Inputs, a bound input shows its default,
+  greyed: typing there changes the default, not what it's given.
+* **Giving a grid its inputs.** Select the grid's cell (Alt-↑ from
+  inside it): the Inspector's *Inputs* has a row per input, what it is
+  in words under a field holding what the cell gives it, a formula
+  written in the grid cell's place (Enter changes that entry of the
+  cell's map, one undoable step; blank, its own value). With the cursor
+  in the field (its text selected), click a cell anywhere in the sheet
+  to put its reference in: while you pick, the sheet tabs, the Outline,
+  the breadcrumb and Alt-↑/↓ only move the view, so you can go and look
+  first, and Enter or Esc brings you back. Everything that fits the
+  input is underlined meanwhile, as Find underlines what it finds, and a
+  click on what's underlined gives it: anywhere on a table, the whole
+  table; on a column's heading, the column by its heading
+  (`shares!symbol`). ▾ beside the field lists all that fits, each named
+  with its address: a click goes there to look, the one you went to
+  outlined boldly (a column's cells, or a table's, tinted too) and named
+  on the status bar, and a click on it there gives it, wherever the
+  cursor is in the field; for an input taking a concept, the ways to
+  make one follow. The list shows while you pick: Enter or Esc closes
+  it, and ▾ again, or a click or typing in the field, picks again. An input taking a list
+  is offered the sheet's columns, those headed as the input is named
+  first (`symbol` for `symbols`). When what it's given
+  doesn't fit, why is said under the field. For a block, *views may
+  change it* is the edit grant. An instance's inputs are given the same
+  way, in its own Inspector. The map is edited in place, as text: the
+  other entries, comments and layout stay as written, a new entry goes
+  on a line of its own in a map written a line each, and an entry taken
+  out goes with its line and its comment (the views' and panels'
+  options and instances' overrides are edited the same way). The grid
+  cell's formula, in the formula bar, is the same map, to edit whole.
+  *Names here* lists inputs as such; clicking one opens ⚙ Inputs.
 
 ## 7. Grids as functions
 
@@ -2378,10 +2680,23 @@ linked.
 * **A cell showing an input.** A template shows its inputs in its body
   by writing their names as formulas (the tour's loan: B1 is `amount`).
   Typing a value into such a cell sets the input, so the payment and
-  every call follow; the status bar says so. In a protected grid, leave
-  the cell open to typing (§47) and it does too: the input itself needs
-  no opening. A formula typed there
-  replaces what the cell shows, as anywhere.
+  every call follow; the status bar says so. A value pasted there, or
+  put in with Ctrl-Enter or a fill, sets it the same way, and the cell
+  keeps showing the input, as does a control drawn in it (a slider or a
+  toggle). In a protected grid, leave the cell open to
+  typing (§47) and it does too: the input itself needs no opening.
+  Through a view of the template drawn by `(grid-view)` in another cell,
+  or a facade's link to the cell, a value typed or pasted sets the input
+  the same way; Delete or a formula there is refused, as the cell's
+  formula is the template's, not the view's.
+  * With the lock closed over a protected grid, the cell keeps showing
+    its input: Delete, a formula typed, pasted or filled there, an
+    instance pasted, Replace and Cut are refused, saying to type a value instead. Where nothing
+    typed could set the input (it's bound to a formula where the
+    template is used), the cell refuses as soon as you start typing.
+  * With the lock open, or in a grid that protects nothing, Delete or a
+    formula replaces what the cell shows, as anywhere, and the status
+    bar says the cell no longer sets the input. Undo brings it back.
 * When the template fails for these inputs, the error names the inner
   cell where it started, by its name and address: `call: E2!pick (E2!A3): No item 5 in
   vector of length 2`, even when the output is a cell that only reads
@@ -2444,7 +2759,9 @@ memory, are what limit size.
   the same column); Ctrl-Home and Ctrl-End go to A1 and the bottom-right
   corner, as in Excel. With Shift they grow the selection instead: to A1
   (Shift-Home), to the bottom-right corner (Shift-End), or by a screenful
-  (Shift-PgUp / Shift-PgDn). PgUp and PgDn on their own scroll.
+  (Shift-PgUp / Shift-PgDn). Shift-click extends it to a cell; on a cell
+  of a grid drawn in its cell, to the cell holding that grid, as a
+  selection stays in one grid. PgUp and PgDn on their own scroll.
   Ctrl-arrows go to the edge of the data, as in Excel: from a filled cell
   with a filled one next to it, to the last of that run; otherwise to the
   next filled cell that way; with none, to the grid's edge. A formula
@@ -2561,17 +2878,29 @@ Validation rules (§16) sit in the same list.
   its cells are outlined on the grid, and its editor opens under it,
   with the fields its type has: where it applies (a column by its
   heading, the selection, or cells typed as `B2:B9`), a number format,
-  a renderer, bold, italic, alignment, colours and a unit; for a
-  conditional rule *When the value is* negative, above, below,
-  between, equal to, text containing, or a condition written as a
-  formula; for a validation *Must be* a number, a whole number,
-  between, one of a column, one of values listed, text no longer than,
-  or a formula, its message, and whether a failing value is refused;
+  a renderer, bold, italic, alignment, colours, a unit, where records
+  open and what the cells mean; for a
+  conditional rule *When the value is* negative, above, below, at
+  least, at most, between, equal to, text containing, or a condition
+  written as a formula; for a validation *Must be* a number, a whole
+  number, at least, at most, between, one of a column, one of values
+  listed, text no longer than, or a formula, its message, and whether a
+  failing value is refused;
   for a kind what the cells hold, with its bounds, its column or
   values, what a blank reads as and a message; for protection,
   locked or open. Nothing changes until **Apply**; what can't be applied
   (cells that aren't cells, a condition that doesn't work, a default
   outside the bounds, a protected cell) is said under its field.
+  **A bound and its unit.** Where the cells a rule covers are in one
+  unit, a number typed alone as a bound is in it too, as a number typed
+  into those cells is, and the editor says so: over prices in GBP, `0`
+  is kept as `0 GBP`, and `-50` as `-50 GBP`. Another unit can be given
+  (`10 p`). A rule whose bounds say no unit (one made before its column
+  had one) flags its cells *can't be checked*: open it and Apply, and
+  its bounds take the unit.
+  **Rules from the database.** A query's grid has the rules of the
+  tables it shows too, what their CHECKs and foreign keys allow, listed
+  last under *From the database*: they are changed there, not here.
   *+ Format*, *+ Conditional*, *+ Validation*, *+ Kind* and *+ Protect*
   open the editor for a new rule on the selection. Drag a row to move
   it (a line shows where it will go); ✕ removes. The Renderer field
@@ -2648,6 +2977,54 @@ Validation rules (§16) sit in the same list.
 * `:format` — a number format code, as a cell's `:format`.
 * `:render` — renderer source, as in a cell's renderer field.
 * `:style` — a CSS map, as a cell's style.
+
+* `:opens`, `:link`, `:means` — where records open and what the cells
+  mean, next.
+
+**What a column means, and where its records open.** Two fields of a
+format rule say more than how cells look.
+
+*Means* says what a column's values are, in words, where the heading
+alone doesn't: *the most they may owe* for `credit_limit`. It shows when
+the mouse is over the heading, and in the Inspector of any cell of the
+column.
+
+*Records open in* turns values into links. Name the cell where a value
+is picked to see its details, such as `$!share!ticker`, on the column
+where the values are kept (the shares' `symbol`). Then that column's
+values, and those of every column that is *one of* it (right-click →
+Holds ▸ → one of a column…: a trades table's `symbol`, and a table made
+from the trades), are links. A click puts the value in that cell and
+goes there; Back returns. The arrow keys select a link's cell without
+following it.
+
+* **Which rule decides.** A column's own *Records open in* comes first;
+  else that of the column its values are one of; else its database
+  table's (§53). With none, there is no link. A rule with a condition
+  (*When*) opens only the cells it's true of there, so shipped orders
+  can open in one view and the rest in another.
+* **Seeing why.** Hover a link: it says where it goes and which rule
+  says so. The Inspector says the same beside *Opens in*, and at the
+  cell records open in lists the rules that open it, beside *Opened
+  from*; click one to see the rule.
+* **Keeping a column plain.** Tick *These cells aren't links
+  themselves* when values are edited more than followed: the columns
+  that refer to it are still links.
+* **With a renderer** a value is still a link, drawn the renderer's way;
+  a button, a drop-down or anything else that takes clicks keeps them.
+* **In a block** (a self-contained grid), name one of its inputs, and
+  give the block the cell: `details_page`, bound to `share!ticker`.
+* **A table a formula makes from scratch** (a web service's answer)
+  doesn't know its symbols are the shares'; a step says so: `{:op :type
+  :column :symbol :to :one-of :of "symbols"}`.
+
+In a file they are `:opens`, `:link false` and `:means`:
+
+```clojure
+{:column "symbol" :opens "$!share!ticker" :link false
+ :means "the share as the price services know it"}
+{:table "customers" :opens "$!customer_card!customer_id"}  ; a database table's, in the top grid
+```
 
 **Which wins.** The cell's own number format and renderer, and its own
 style property by property, win over every rule. Among rules, the higher
@@ -2736,8 +3113,8 @@ every grid at once.
     a tag says which shapes it is (*a calendar*, *a route*), judged as a
     parameter taking one judges it: the shape's needed columns, every
     value of its column's kind. So a table that's the sort of thing you
-    want tells you what to say a parameter takes (⚙ Parameters, beside
-    the parameter: *takes a calendar*).
+    want tells you what to say an input takes (⚙ Inputs, beside
+    the input: *takes a calendar*).
   * **Picking while you write a formula.** A click in the Outline
     always goes where you click, also while you're writing a formula (in
     a cell or the formula bar, once it starts with `(` or `=`, code in
@@ -2780,8 +3157,21 @@ every grid at once.
   units warnings, unsettled cycles, cells to check, cells to review and
   comments. In the top grid, here is everywhere: both halves give the
   same number.
+* **Whatever is wrong in the sheet is counted here**, so nothing has to
+  be looked for grid by grid. Besides the cells flagged, there are:
+  * `⚠ 1 rule not working` (or renderer): a rule that fails checks
+    nothing, so its cells look fine; a renderer that fails draws
+    `#RENDER`. Its tooltip says which and why; a click goes to its first
+    cell, and opens the Rules tab for a rule. Every `#RENDER` you've
+    seen is counted, on other sheets too, until it's put right. One that
+    fails only as it's drawn, on a sheet you haven't been to, is counted
+    when you go there.
+  * `✗ 1 grid not checked`: a grid with rules and more than 10,000
+    values, too many to check after every edit. A click checks it: Find
+    lists every cell that fails.
 * **Most serious first.** The counts stand in that order, left to
   right: `⚠ errors` (and a library that failed to load), `✗ invalid`,
+  `✗ not checked`, `⚠ not working`,
   `✗ tests fail`, `⚠ units`, `⟳ unsettled`, `◤ to check` (likely
   mistakes), the pale `◤ to review` (the other formula checks, §26), the
   standard helpers' old copies, `◥ comments`, then keys a web request
@@ -2817,8 +3207,10 @@ every grid at once.
   selected, zooming as needed. ↑ ↓ choose another, a click goes to any of
   them, Esc clears the search and a second Esc goes back to the grid.
 * **Find and replace** (Find tab; Ctrl-F, Ctrl-H for replace):
-  * search **formulas** as written, the **comments** written on cells
-    (§33), or the **values** cells show — numbers
+  * search **formulas** as written (those making tables, and what a
+    block is given, too), the **comments** written on cells
+    (§33), the **names** of cells and grids, the **units** of numbers
+    (below), or the **values** cells show — numbers
     as printed, errors by their code, so `#REF` finds every broken cell
     (and Excel's error values too: `#N/A`, `#DIV/0!`, §17); every error
     also reads with `#ERROR` after its code (`#REF #ERROR`), so `#ERROR`
@@ -2826,7 +3218,8 @@ every grid at once.
   * everywhere, or in the viewed grid and the grids inside it; match case;
     regular expressions (JavaScript; the replacement can use `$1`);
   * results in address order, depth first (`B5`, `B5!A1`, `B6`), with the
-    matches marked. Enter goes to the next match after the active cell
+    matches marked, and the cells found underlined on the grid while
+    the Find tab shows. Enter goes to the next match after the active cell
     (Shift-Enter the previous), wrapping round; a click goes there,
     zooming out or in as needed;
   * **Replace** replaces in the active cell if it's a match and goes to the
@@ -2837,6 +3230,25 @@ every grid at once.
     Replacing is plain text: it doesn't know about references, so
     replacing `B5` also changes `B50` unless a regex says otherwise
     (`\bB5\b`).
+  * **In names** searches each cell's own name, a named grid's too:
+    `rate` finds `tax_rate` and `rates`, wherever they are. It isn't the
+    formulas using a name (search in formulas for those), nor the names
+    of a block's inputs. Replace is off here: rename a cell in the name
+    box, and the formulas using its name follow.
+  * **In units** searches each number's unit: typed with it (`5 km`),
+    the unit its cell or column says, or the unit of a formula's answer.
+    `kg` finds `kg` and `£/kg` but never `mg`, and case counts (`mg` isn't
+    `Mg`). With nothing typed it finds the numbers whose unit is
+    unknown. Each result shows the unit and the number as typed.
+    **Replace** corrects the unit and keeps the number: replacing `km`
+    with `mi` makes `5 km` read `5 mi` (it doesn't convert); replacing
+    `kg` with `g` changes a column's unit too, so its `2` reads `2 g`.
+    Replacing the unknown with `kg` makes `7` read `7 kg`. A formula's
+    answer is left (its unit comes from what it works out), and so is a
+    number whose unit its row's unit cell gives (change that cell). A
+    unit RecDep doesn't know is refused, and so is replacing with
+    nothing (replace with `unitless`, or `u` as typed after a number, for
+    numbers that measure nothing; `u` finds them too).
 * **Trace arrows** ("⇠ Precedents" / "Dependents ⇢" in the breadcrumb
   bar): arrows from the cells the active cell uses (blue; a range boxed)
   and to the cells that use it (orange), following the selection.
@@ -2899,12 +3311,21 @@ retrace jumps: zooming in and out (the ▦ link, Alt-↓ / Alt-↑, the
 breadcrumb, the Outline) and every jump to a cell —
 `[[links]]` in notes, the name box, the Outline and Find, stepping through
 errors and invalid cells, Ctrl-[ / Ctrl-]. Each is a history entry
-holding the view and the selection. Moving the selection by
+holding the view and the selection. The cell or range jumped to is
+framed boldly, the frame pulsing three times and staying while it's
+selected, so it can't be missed among borders and coloured cells; a
+node clicked on the Map (§24) and a link to a range frame the range.
+Moving the selection by
 clicks and arrow keys isn't a jump: it rewrites the current entry,
 so Back returns to the cell you jumped
-*from*, and Forward to where you left off after jumping. The URL's hash is
+*from*, and Forward to where you left off after jumping. A step whose
+cell isn't in the sheet now (moved or deleted), or a URL's hash naming
+none, is said, and you stay where you are. Undo and Redo show the grid
+holding what they changed; Back returns from there. The URL's hash is
 the active cell (`#B6!C9`): a URL with one opens the sheet there, and a
-hash typed into the address bar goes there.
+hash typed into the address bar goes there. A grid zoomed into and
+selected as a whole (its corner) is `#B8!*`; `#B8` is its cell selected
+in the grid around it.
 
 **An expanded side panel steps aside.** With the side panel at the
 window's width (⇤ Expand), the grid is out of sight, so going to a cell
@@ -2964,7 +3385,9 @@ All of it works on a formula shown in Excel notation too (§60).
 * **Completion** pops up while typing a symbol:
   * library functions, the host builtins and Excel's functions (with
     arglists, and the docstring alongside), then `clojure.core`;
-  * cell names in scope (with address and value), ranked first;
+  * cell names in scope (with address and value), ranked first; in a
+    formula starting with `=`, Excel's functions come next, in either
+    case (`=su` offers SUM);
   * grid cells of this grid as `E15!`, and `..!` / `$!`;
   * after a path (`B5!`, `..!`, `$!`, `B5!C1!`): the names and non-empty
     cells of the grid it leads to, with their values; grid cells continue
@@ -3013,7 +3436,7 @@ All of it works on a formula shown in Excel notation too (§60).
 Typing into a cell enters **text**, as Excel does, unless what's typed
 says it's something else:
 
-* **A value stays a value:** a number (`42`, `-5`, `1.5e3`), a date or a
+* **A value stays a value:** a number (`42`, `-5`, `.5`, `1.5e3`), a date or a
   time (`2026-11-07`, `14:30`), a quantity with a unit (`5 km`), TRUE or
   FALSE in any case, and Clojure's literals (`:done`, `[1 2 3]`, `{:a
   1}`, `nil`, `"text in quotes"`).
@@ -3023,6 +3446,11 @@ says it's something else:
   shows it so. Pasted into a column of numbers, or in a column you make
   hold numbers, `50%` is read the same way. In a column of text or IDs
   it stays text.
+* **A number with its thousands marked** is the number, as in Excel:
+  `1,234.50` is 1234.5. A cell that shows no number format gets one that
+  shows it as typed (`#,##0.00`). The commas mark thousands, in threes:
+  `1,00` and `2, 3` are text, and so it is in a column of text or IDs.
+  Pasted, `1,234.50` is read so only in a column of numbers (§6).
 * **`(` starts a formula**, as always: `(* B2 C2)`, `(SUM ub:u1)`.
 * **`=` starts a formula too**, as in Excel: `=SUM(B2:B5)` is
   translated, and `=` before a reference or a name is that reference:
@@ -3033,7 +3461,9 @@ says it's something else:
 * **A path is a reference**, with or without `=`: `$!loading`,
   `..!rate`, `plan!finish`, when it leads to a cell or range (it can
   only be a reference). A bare `rate` or `B5` is text: write `=rate`.
-* **Anything else is text:** `Ben`, `User interviews`, `2, 3`, `12-2d`.
+* **Anything else is text:** `Ben`, `User interviews`, `2, 3`, `12-2d`,
+  `1/2`, `24/7`, `2.5M`. Some of these are values in Clojure (a half,
+  2.5): in a formula, they're those.
 * **A leading `'` enters the rest as text, whatever it is**, as Excel's
   does: `'(draft)`, `'=not a formula`, `'00123`.
 * In a table's column of text (§19, *Column kinds*), a number typed is
@@ -3088,7 +3518,8 @@ and the other formula help are still in the bar.
 
 How the keys behave depends on how the edit started, as in Excel:
 
-* **Enter mode**: you typed over the cell, or opened it with F2, Enter
+* **Enter mode**: you typed over the cell (any character, one made with
+  AltGr or a Mac's Option too, `@` or `™`), or opened it with F2, Enter
   or a double-click. The arrows finish the entry and move that way, so
   a row fills as fast as a column does: `1` → `2` → `3` →. In a formula,
   where a reference can go (after `(`, `=`, a space, an operator in an
@@ -3109,6 +3540,8 @@ How the keys behave depends on how the edit started, as in Excel:
   (`(SUM `, `"Tot`), an arrow moves the cursor even in Enter mode, rather than committing
   something that can't be read. When the completion popup is open, ↑
   and ↓ move through its options.
+* Going to another window or browser tab leaves the edit open, as you
+  left it: copy a number there, come back and type on.
 * Enter commits and moves down, Esc cancels and puts the cell back, and
   a refused entry (failing validation, §16) stays open to be fixed,
   whichever key committed it.
@@ -3170,6 +3603,9 @@ translated. The edit stays open with what you typed, so you can fix it.
   the next cells aren't added to the refused entry: the message, by the
   cell, says what was kept out (`"10"`), to type again once it's fixed.
   Tab and Enter try the entry again, and are refused again.
+* **Clicking elsewhere doesn't lose it.** A refused entry you leave (a
+  click on another cell, a sheet tab, a field) opens again as you typed
+  it, the message by its cell: fix it, or press Esc.
 * **To fix it**, press Backspace, Delete, F2 or an arrow key in Edit
   mode, or click in the formula bar: from then on, typing goes into it
   as usual. **Esc** leaves the cell as it was.
@@ -3301,7 +3737,14 @@ a standard function to adapt is copied, from its source, into either.
   (the engine looks them up itself), and those they use in turn. Opening or inserting the file
   where My library lacks some of them puts those in the top (or inserted)
   grid's library, under a comment saying where they came from, and says
-  so; names My library has keep its definitions. A sheet saved here works
+  so. Where My library defines one of them otherwise (`box` is 12 bottles
+  in the file and 10 in yours), the sheet keeps its own there too, with
+  those of its definitions that use it, so it means what it meant when it
+  was saved: 2 box stay 24 bottles. The status bar says so as the file
+  opens (*Your My library defines box otherwise: the sheet keeps its
+  own…*), and a unit is then counted there as two units with one name.
+  Delete the sheet's copy to use yours. The same definition, spaced or
+  laid out differently, isn't copied. A sheet saved here works
   anywhere, without copying the toolkit into every sheet. The autosave in
   the browser doesn't carry it (it's the same browser).
 * **Scope, as with names.** A grid's library is visible to the formulas,
@@ -3314,6 +3757,26 @@ a standard function to adapt is copied, from its source, into either.
   change what `(data-bar 25)` falls back to. `default-render`,
   `time-limit-ms` and `iterate-cycles` (§30) are the exceptions, because
   the engine looks them up in the grid's namespace.
+* **A definition hiding another is a check.** Redefining a name may
+  not be meant: a helper named `time` or `ROUND` changes every formula
+  calling it there. So a definition with the name of one formulas there
+  could otherwise call (an outer grid's, My library's, or the standard
+  library's: Excel's functions, the helpers, Clojure's) is said on the
+  Library tab: `discount here hides the top grid's discount: formulas in
+  pricing (B5) and the grids inside it get this one`. The status bar
+  counts these with the library's other checks (*◤ 2 library checks*,
+  opening the tab). Not the settings meant to be redefined
+  (`default-render`, `time-limit-ms`, `iterate-cycles`,
+  `preferred-units`), or a copy the same as what it hides. **Ignore**
+  beside one keeps it on purpose; it's then listed as kept, with **Show
+  again**. An ignore is kept beside the library, with what it hid: on
+  its grid (saved with the sheet, carried by Save grid and Insert), and
+  for My library with it in the browser and the library file. When the
+  hidden definition changes (the top's `round-price` gets a fix your
+  adapted copy lacks), or the grid is inserted where another of that
+  name is around, the check comes back, saying so. Removing the
+  definition removes its ignore. Adapt, keeping the name, ignores its
+  copy itself.
 * **One set of functions.** The standard library doesn't duplicate
   Excel's: there's no `sum`, `avg`, `minimum`, `maximum`, `round-to`, `transpose`,
   lowercase maths builtins (`sqrt`, `abs`, `round`, `floor`, `log`, `sin`
@@ -3339,7 +3802,8 @@ a standard function to adapt is copied, from its source, into either.
   host functions are ClojureScript, and say so), with *Adapt in …* (the
   library shown: a copy opens in a new definition's editor to be changed
   and applied; keeping the name replaces the original for that library's
-  scope, another name keeps both. From the standard library it's the
+  scope, on purpose, so it isn't flagged as hiding it (till the original
+  changes); another name keeps both. From the standard library it's the
   definition alone: the helpers it calls stay the standard ones, named in
   the editor's note; from another library its private helpers come too)
   and,
@@ -3360,7 +3824,7 @@ a standard function to adapt is copied, from its source, into either.
   fills and inserting rows carry it; Save grid writes its library, with
   what it uses of the libraries of the grids around it put first (as a
   file carries what it uses of My library: the definitions it names, those
-  the engine looks up itself, `default-render`, `custom-units` …, and
+  the engine looks up itself, `default-render`, the units it uses …, and
   those they use; a library running code, not just defining, goes whole),
   as the file's top library; Insert makes a file's top library the new
   grid's library. The grid cell's Inspector lists what it *Borrows* (§6).
@@ -3617,7 +4081,11 @@ holds, a rule for a test of a value that may still be entered.
   fails it (`pos?` on text). A rule whose source has an error, or whose
   references reach a cell with an error, doesn't apply until that's fixed
   — the Rules tab shows its error, and the command-line runner's
-  `check` lists it under *Rules that don't work* (and fails). `unique`
+  `check` lists it under *Rules that don't work* (and fails). So is a
+  rule typed wrong into a sheet's file (a kind that doesn't exist, a word
+  RecDep doesn't know): the sheet opens, and the rule does nothing until
+  it's put right, except that one protecting cells protects them still.
+  `unique`
   takes the column's cells, `(unique A2:Ade)`: given a heading, which in
   a rule is the row's own value, it says so.
 * **Controls take what the cells hold, not what a rule checks.** A rule
@@ -3644,7 +4112,8 @@ merged cells (as spans, §4) and names. Formulas are translated to Clojure that 
 Excel's own names and behaviour, so the imported sheet computes what
 Excel computed, and keeps doing so as it's edited. Each formula's value is
 then checked against the value Excel saved, and every difference is
-listed. There's no export to Excel: the aim is a faithful import.
+listed. A workbook opened is saved back to it (*Saving back to Excel*,
+below), so it can go on being an Excel workbook.
 
 * **Open** (`.xlsx`, `.xlsm`) replaces the sheet with the workbook;
   **Insert** puts it into the selected cell as a sub-grid. Both are one
@@ -3683,7 +4152,7 @@ listed. There's no export to Excel: the aim is a faithful import.
   in Clojure; a formula holding one shows in `=` as the cell it reaches,
   as Excel writes a reference that copies the same way: `(* l2 l1)` in D4
   is `=B4*C4`, `(SUM ub:u1)` in D12 is `=SUM(D$1:D11)`, `$Bu0` in a table
-  is `[@qty]`. A move to a grid's end (`r1:re`) grows with the grid, which
+  is `[@qty]`, and `@qty` when formulas are shown as Clojure (§19). A move to a grid's end (`r1:re`) grows with the grid, which
   Excel can't write, so that formula stays in Clojure. Edited in `=`,
   such a formula is stored with Excel's references, which follow their
   cells when rows are inserted, as Excel's do; a move stays put.
@@ -3799,6 +4268,68 @@ listed. There's no export to Excel: the aim is a faithful import.
   Excel saved 13"), so a translation that misbehaves is visible straight
   away rather than silently wrong.
 
+### Saving back to Excel
+
+A workbook opened with **Open** stays an Excel workbook: **Save** writes
+your changes back into the same `.xlsx` (in Chrome and Edge, to the file
+you opened; elsewhere, as a download with its name). The page says so
+when it opens it, and Save's tooltip names the workbook.
+
+* **What you didn't change stays as Excel wrote it**: every sheet, chart,
+  picture, macro and pivot table, even what RecDep doesn't show. A
+  formula you didn't touch keeps Excel's own text; one you edited is
+  written as Excel writes it (`=B2*TaxRate/2`). Excel recalculates the
+  workbook when it opens it.
+* **What comes back**: values, formulas, number formats, the styles Excel
+  has (font, colours, borders, alignment), comments, and names you give
+  cells, which become the workbook's names. So do column widths and row
+  heights, a style or number format set on whole columns and rows, and
+  conditional formats and validations you add, change or remove.
+* **Inserting and deleting rows and columns** moves every reference to
+  the cells that moved: in formulas on any sheet, names, charts,
+  conditional formats, validations, merged cells, tables, comments and
+  the drawings on the sheet. A reference to a deleted cell becomes
+  `#REF!`, as Excel's own delete makes it; a validation or conditional
+  format whose cells were all deleted goes, as Excel drops it. A name
+  on a deleted cell goes with it, as names do in RecDep, so formulas
+  that used it show `#NAME?` in Excel (Excel's own delete would show
+  `#REF!`).
+* **A cell's own colour under a conditional format** that sets the same
+  thing shows differently: RecDep shows the cell's, Excel the
+  conditional format's. Save says how many cells that is.
+* **Blank cells and text under a conditional format**: Excel counts a
+  blank as 0, and any text as more than any number, which RecDep doesn't.
+  Where that would colour other cells, the rule is written with
+  `ISNUMBER` in it, so Excel colours the cells RecDep does.
+* **Only what Excel can hold.** An edit it can't hold is asked about as
+  you make it, saying what and why: a number with a unit, a formula only
+  RecDep reads (Clojure's own functions, a list, a renderer), a grid
+  inside a cell, a deleted sheet, an array formula edited, a cell of
+  Excel's what-if data table, columns inserted inside an Excel table, a
+  rule with no Excel counterpart (one that says a unit, a condition
+  Excel can't work out, a style its conditional formats don't have such
+  as a font size). **Undo it** takes the edit back.
+  **Keep it** keeps it, and the sheet is a RecDep sheet from then on:
+  Save asks where to save it as a `.redn`, and the workbook stays as it
+  was when last saved. Choosing a `.redn` in Save as… does the same.
+* **The contents page is RecDep's own**: the top grid isn't in the
+  workbook, so what you change there (a note, a grid What drives this
+  adds) stays in RecDep, and Save says how many such changes it left
+  out.
+* **Reloading the page** keeps the workbook: the sheet comes back from
+  the browser's copy and still saves to the `.xlsx`, with no dialog (the
+  browser may ask once whether RecDep may edit it). An edit
+  asked about and not yet answered is asked about again; undo doesn't go
+  back past a reload, so it's for you to change back. The browser keeps
+  the workbooks of the last four sheets. If it no longer has yours (its
+  data was cleared), the page says so: open the workbook again to go on
+  saving to it.
+* **The runner** writes back too: `recdep type budget.xlsx Inputs!B1 0.1`
+  changes the workbook, and so do `op`, `apply` and a `session`'s
+  commands. What Excel can't hold is refused, the file left
+  as it was, with the way to keep it: make a RecDep sheet of the
+  workbook (`recdep load budget.xlsx budget.redn`) and change that.
+
 ### Not supported
 
 Some of what a workbook can hold has no counterpart here, or can't be
@@ -3818,7 +4349,7 @@ are noted in `import_notes`:
   connections, Power Query and the data model, `WEBSERVICE`, `RTD`,
   `STOCKHISTORY`, cube functions, `GETPIVOTDATA`.
 * **Objects and presentation**: charts, chart sheets, pictures, shapes,
-  comments and notes, sparklines, some conditional formats and data
+  form controls, sparklines, some conditional formats and data
   validation (above), hidden rows and columns (shown), freeze panes, AutoFilter, outlines and
   grouping, page setup, protection. Pivot tables arrive as their last
   values.
@@ -3827,8 +4358,15 @@ are noted in `import_notes`:
   (`TABLE()`) keep their values (RecDep's own are `what-if`, §18).
   Iterative calculation is kept: the top grid's library gets
   `iterate-cycles`, with the workbook's rounds and change (§30).
-* **The 1904 date system** (old Mac workbooks): dates show four years and
-  a day early; noted.
+* **The 1904 date system** (old Mac workbooks, and some made from them),
+  in part. Its day numbers are four years and a day behind the usual
+  system's, RecDep's. A number shown as a date, typed or a formula's
+  saved value, is moved on to the same day, and so are a date rule's
+  bounds. A number used as a date but not shown as one, or a date
+  written into a formula, can't be told from any other number: it keeps
+  Excel's and is four years and a day early. So opening or inserting
+  such a workbook warns you, by where you acted and in the status bar,
+  to check its dates; `load` says it first.
 * **`.xls`** (the binary format before 2007) and `.xlsb`: save as
   `.xlsx` first.
 
@@ -3887,7 +4425,9 @@ evaluated with an input pinned, many times, and nothing in it changes.
   `input` that makes `output` equal `target`. It starts from the input's
   own value; options `{:guess :min :max :tolerance}` give a start, bounds
   and how close is close enough (10⁻⁹ of the target by default). No
-  value within 100 tries is an error that says how close it came.
+  value within 100 tries is an error that says how close it came. The
+  target, and the options, can be a quantity or a date, as text too:
+  `(goal-seek Plan :end "2026-12-11" :start)` is the date to start on.
 * Inputs and outputs are cell names or addresses in the grid, as for
   `call`; the result follows the template and the values, like any
   formula. Both work on a linked instance (§21), starting from its own
@@ -3897,21 +4437,34 @@ evaluated with an input pinned, many times, and nothing in it changes.
   target and the cell to change (offering the nearest number the formula
   depends on, typed into its cell rather than computed), finds the value,
   and, if you keep it, types it into that cell (rounded to 12 significant
-  digits; one undo step).
+  digits, in the unit the cell's value is in; one undo step). When the
+  formula's value has a unit, give the target with one: for a formula
+  showing 6 km, `15 km`, or `15000 m`, which is the same. The question
+  offers the value as it is now, with its unit. A target of another kind
+  (`15 kg`) is refused, and so is a bare `15`, as comparing a number
+  that has no unit with a quantity is an error in a formula too.
+* **Dates.** For a formula showing a date, the target is a date:
+  `2026-12-11`, or with a time, `2026-12-11 12:30`. The cell changed can
+  hold a date too, and what's found is typed there as one, with its time
+  when it has one, to the nearest second. With a start of 2026-12-01 and
+  a length of `5 d`, an end of 2026-12-11 gives a start of 2026-12-06,
+  or a length of `10 d`. A target that isn't a date (a bare `15`, or
+  `15 d`) is refused there.
 * **Several inputs, constraints, the largest or the smallest:** the
   solver, `optimize` and *Solver…* (§39).
-* **Sensitivity of a calculation that isn't a template.** `what-if`
-  and `call` need a grid to work out. For any other part of a sheet,
-  compile it to a function first (§58: *Compile to a function…* on the
-  output's cell), ticking the inputs you want to vary; the rest are
-  fixed as they are now. They take the function as they take a grid,
-  `(what-if total_fn :rate A3:A9 :total)`, and the sheet itself is never
-  changed. To chart an input against an output, make the rows and draw
-  them: `(for [r (map #(/ % 100) (range 1 10))] {:rate r :total
-  (total_fn {:rate r} :total)})`, with the renderer `(chart :line :rate
-  :total)`. The function is a copy of the cells as they were when you
-  compiled it: after changing them, compile it again under the same
-  name.
+* **The sheet's own cells, not a template's.** `what-if` and `call` need
+  a grid to work out. `(sweep profit price A3:A9)` does the same for any
+  formula and any input of the sheet, and *What drives this* on a
+  formula's menu tries all its inputs at once (§63). To take a
+  calculation out of the sheet, as it is now, compile it to a function
+  (§58: *Compile to a function…* on the output's cell), ticking the
+  inputs you want to vary. `what-if` and `call` take the function as
+  they take a grid: `(what-if total_fn :rate A3:A9 :total)`. To chart an
+  input against an output, make the rows and draw them: `(for [r (map
+  #(/ % 100) (range 1 10))] {:rate r :total (total_fn {:rate r}
+  :total)})`, with the renderer `(chart :line :rate :total)`. The
+  function is a copy of the cells as they were when you compiled it:
+  after changing them, compile it again under the same name.
 
 ## 19. Headed grids as tables
 
@@ -3925,6 +4478,9 @@ Clojure data.
   or right-click a cell of a sub-grid → *Use row 1 as headers* (and
   *Row 1 isn't headers*). Cells you typed anywhere become a table with
   *Make this a table* (below). The header row is drawn bold, underlined.
+  A table saved as a file (Save grid, or a table block from the Block
+  library) opens as a sheet that is the table, its headings and the
+  rules on its columns kept.
 * **The value** of a headed grid is a vector of row maps, one per
   record (the rows below the headers down to the last holding
   anything, *A table's rows* below), keyed by the headers:
@@ -3945,7 +4501,7 @@ Clojure data.
   its columns hold it, so the table and its columns always have the same
   rows.
 * **Columns by header.** `orders!qty` is the qty column below the header
-  row, to the table's last record, as a range: Excel's structured reference
+  row, to the table's last record: Excel's structured reference
   `Orders[Qty]` (an import turns those into plain ranges, §17).
   `B5!qty` works too, and from inside the grid `..!orders!qty`. A cell
   named `qty` in the grid comes first. Retyping a header renames its
@@ -3953,10 +4509,44 @@ Clojure data.
   clearing it, or turning headers off, makes them `#REF`. Inserting
   rows grows it.
   Completion after `orders!` offers the headers.
+* **This row's value by its header.** In a formula in one of the table's
+  rows, `@qty` is this row's qty: `(* @qty @unit_price)` in each row of
+  *total* multiplies that row's two cells. In an Excel formula it's
+  written `[@qty]`, as Excel does: `=[@qty]*[@unit_price]` is the same
+  formula. Each formula keeps reading its columns when others are put in
+  or moved. A name no header has is refused, with the nearest; so is one
+  that two columns share. A formula's own `qty` (from a `let`, say) comes
+  first. A cell that only shows this row's qty is `=[@qty]`. In a rule or
+  a renderer, write the column by its letter: `$Bu0` is column B, this
+  row.
+* **What a column by its header is.** To Clojure's functions it's its
+  values, in order, a blank cell `nil`: `(distinct orders!region)`,
+  `(zipmap orders!item orders!qty)`, `(reduce + orders!qty)`, `(first
+  orders!item)`. To Excel's functions and operators it's a column, one
+  value to a row, so `(* orders!qty orders!price)` is a column of as many
+  rows, and on its own in a cell it spills down. A range (`B2:B9`), and
+  what a cell holds, are rows to both.
+  - What Clojure's functions keep of it is still a column: `(sort
+    orders!qty)`, `(distinct …)`, `(filter …)`, `(rest …)` spill down.
+    What `map` or `for` makes from it is a list, which Excel's functions
+    read as a row. Multiplied by a column, or a range one column wide
+    (`B2:B9`), or in any other operator or function that works on each
+    value, that's `#VALUE!`, saying to choose:
+    `(TOCOL (map f orders!qty))` for one to each, or `(TOROW …)` for each
+    with each.
+  - Code that would look inside each value, as it does with a range's
+    rows, is refused: `(map first orders!item)` and `(-> orders!item
+    first first)` would give first letters. Leave `first` out, use `(TOCOL orders!item)` where code needs rows,
+    or `LEFT` for letters. Only a column of lists is taken apart.
+  - A row can't be added to it: `(cons "Item" orders!item)`, not `(cons
+    ["Item"] …)`; or use `VSTACK`. `(as-table orders!qty)` needs its
+    key, `[:qty]`.
+  - `=` is true of it and rows of one that hold the same: `(= orders!qty
+    (SORT orders!qty))` is whether it's in order.
 * **A column of a table a cell holds.** A cell whose value is a table
   (a formula's result kept by a button, `(steps …)` drawn in its cell)
-  has columns too: `baseline!kept!finish` is the finish column of the
-  table `kept` holds, as a list, `(MAX baseline!kept!finish)` its last
+  has columns too, read the same: `baseline!kept!finish` is the finish
+  column of the table `kept` holds, `(MAX baseline!kept!finish)` its last
   date. On a cell holding a map it's a key: `settings!prefs!level`, where
   `prefs` holds `{:level true …}`.
   It follows the cell. A column the table hasn't is `#REF` naming those
@@ -3998,6 +4588,14 @@ kind is flagged as invalid where it is (the magenta corner, its reason
 on hover: *must be a number*) and counted in the status bar's ✗, as any
 failed validation is (§16), so text typed into a column of rates
 doesn't go unnoticed.
+
+A column of numbers or whole numbers can have a unit too. A whole number
+is judged in the unit its cell shows: in a column of kg, 2 kg is one,
+but 3 g, shown as 0.003 kg, isn't; in a column shown in minutes, 1.5 h
+is 90 min, a whole number. In a formula, `int?`, `integer?`,
+`pos-int?`, `nat-int?` and `neg-int?` take a quantity of a whole number
+of its own unit as one: `(int? A2)` is TRUE when A2 holds 2 kg; a date
+is never one.
 
 * **Set when the headings are**: ticking *Row 1 is headers* gives each
   column whose values are all of one kind that kind. A column of mixed
@@ -4178,19 +4776,11 @@ are …*. A library function can take a built-in shape the same way:
 works one through, a route of x, y and z, from its spec to a function
 taking it; its Working calendars section has a timesheet.
 
-**A table's shape.** In a sheet with a database (§53), `(table-shape
-"customers")` is the shape a table of it is, read from the table
-itself: a column per column, holding what its type and its rules say
-(a foreign key *one of customers' id*, a `check (… in (…))` *one of*
-its values, `check (x >= 0)` *at least 0*), its NOT NULL columns
-without a default needed (but a key the database numbers), its key
-said. Named, it is a shape in scope as a spec's is, and it follows the
-table: there is one place to say what a customer is. What its columns
-mean is said beside it, `(table-shape "customers" customer_notes)`: a
-table of Column and any of Means, Also known as and Example, a row per
-column (a shape spec without Holds and Needed, which are the table's
-to say; giving them is refused). The other way, a
-table a shape of yours is copied into the database (§53) takes the
+**A table that's already there** needs no shape to say what it holds:
+its columns' kinds, units and rules do, and a database table's own
+definition does (§53). What its columns mean is said in the Rules tab,
+under *Means* (§10, *What a column means, and where its records open*).
+A table a shape of yours is copied into the database (§53) takes the
 shape's rules as the table's.
 
 ### What a column is for: This column is ▸
@@ -4284,6 +4874,7 @@ Numbers, whole numbers and dates can have bounds, on the same menu:
 * **at least…**, **at most…**, **between…**: it asks for the bound (two
   for *between*, `0 to 1`, both included; dates as `2027-01-04` or
   `4 Jan 2027`), and asks again, saying why, when what's typed isn't one.
+  In a column with a unit, a number alone is in that unit.
   The heading then says *numbers at least 0*, *numbers 0 to 1*; a value
   outside is flagged in its cell, *must be a number, at least 0*, and the
   number controls (a slider, a stepper) keep to it. A column holding a
@@ -4371,7 +4962,10 @@ For the last two:
   filled or written by a control, naming it, what the cells hold and
   what to do: *"Zed" isn't one of resources (B19)'s Resource (not entered):
   add it to resources (B19)'s Resource first, or pick one with the ▾*. A task can't
-  name a resource before it's on Resources. One already there that
+  name a resource before it's on Resources. In a block whose column is
+  one of an input, it's named as what the input is given: the share
+  portfolio's trades say *isn't one of shares (B13)'s symbol: add it to
+  shares (B13)'s symbol first*. One already there that
   stops being there (taken off Resources) is flagged instead, as is a
   column given a lookup with values already in it. The Rules tab's kind
   editor has the switch (*Refuse a value that isn't there when it's
@@ -4390,7 +4984,8 @@ For the last two:
   cells aren't checked until you choose the column again.
 
 **Each value once**, at the end of the menu, goes with any kind: a
-column of dates with one row per day, say. IDs have it already.
+column of dates with one row per day, say. IDs have it already. In a
+description or a file it's `{:column "day" :unique true}`.
 
 **A blank reads as…**, on the same menu (a column of numbers, whole
 numbers, dates, text, TRUE or FALSE, or one of values listed), says what
@@ -4408,6 +5003,14 @@ an empty row isn't a row, so it gets nothing. An ID column has no
 default: each row's is its own; nor have lists and lookups of another
 column. Changing the kind keeps the default while it fits.
 
+**A blank with an amount.** Without that setting, a blank used in a
+calculation with an amount that has a unit is an error that says so,
+wherever the blank is among the values: `(* 3 A1 "2 GBP")` with A1 blank
+isn't 0 GBP. In a table's worked-out column, the error says the row, by
+its first column holding text: a share with no price yet is *worked-out
+column value, row 2 (JNJ): nothing (an empty value, or a blank) with
+0.75 £/\$*.
+
 **Setting a kind converts what was typed** in the column, in the same
 undo step, and says how many: numbers become text for text and IDs,
 text becomes lists for lists (`Dee, Chen` → `["Dee" "Chen"]`), a list
@@ -4423,13 +5026,15 @@ Excel's tables extend. No need to resize the grid.
 
 * The new row is part of the same undo step as what you typed.
 * **Calculated columns fill in**: in a row that was empty, a column whose
-  two rows above hold the same formula (as copied down) gets it too, so a
+  two rows above hold the same formula (as copied down) gets it too (with
+  one record, a formula that reads only its own row, `[@Qty]*[@Cost]`), so a
   new record's cost or total is worked out as soon as you start it.
 * Format and validation rules that run to the bottom edge (`B2:Bde`, the
   column kinds) cover the new row already.
 * A paste that runs past the last row grows the table to take it, and
   keeps an empty row after it (*At a grid's edge*, §12); filling
-  doesn't grow it.
+  doesn't grow it. Records pasted into empty rows get the calculated
+  columns too.
 * With a totals row, the table grows above it: the totals stay last
   and take the new record.
 
@@ -4459,6 +5064,15 @@ next record goes, isn't one: not in the table's value, not in
 `orders!qty` or `Orders[Qty]`, not counted by `ROWS`, not a blank group
 in `GROUPBY`. Type into it and it is. A blank row among the records is
 one, as in Excel's tables: delete the row to take it out.
+
+**Ranges over the records.** A range over all of a table's records
+(`=SUM(B2:B4)`, `=SUM(t!B2:B4)`) takes each new one, however it's added.
+Undo takes both back. A range over only some of them stays as it is. In
+the table's own formulas, only a range whose end row is fixed with a `$`
+grows: `B$2:B$4` for a share of the total, but not `B$2:B4`, a running
+total. A total you type in the row below, such as `=SUM(B2:B4)`, isn't
+taken for a record. By heading (`t!n`) is simplest: it's always all of
+the records.
 
 **A totals row.** Right-click a heading → *Totals row*: a row is added
 at the foot, drawn bold under a line, *Total* in its first column and a
@@ -4607,7 +5221,7 @@ data keep their targets.
 
   ```clojure
   (VSTACK A1:D1 (SORT A2:D20 3 -1))                    ; sort, header row kept on top
-  (VSTACK A1:D1 (FILTER A2:D20 (== C2:C20 "north") ""))   ; filter: edit the condition
+  (VSTACK A1:D1 (FILTER A2:D20 (== C2:C20 "north") ""))   ; filter: edit the condition, == for each row (= compares the whole range at once)
   (GROUPBY C1:C20 (CHOOSECOLS A1:D20 2 4) SUM 3)        ; group: sums of the number columns
   ```
 
@@ -4638,6 +5252,11 @@ follows.
   `call` — name the inputs: address keys aren't rewritten when rows are
   inserted in the template (§5). The template's address is `$`-fixed, so
   copies of the instance keep it.
+* **Reading what it gives.** By the template's names, as from the
+  template itself: `copy!monthly`, and a column of a table it holds,
+  `copy!plan!balance`. Its inputs too, `copy!years`, as this copy has
+  them. A cell renamed in the template is renamed where its copies are
+  read.
 * **Drawn as the template.** An instance is drawn as the template's grid
   (`instance-view`, the default renderer for one), each cell with the
   instance's value through the template cell's renderer, number format and
@@ -4943,7 +5562,8 @@ rather than by editing a formula.
   the milestones: true, a number other than 0, or *yes*, *y*, *x*
   (0, a blank and *no* don't). Or it gives a condition, as a filter
   does: `{:days 0}` marks the rows whose Days is 0 (`{:days [0 1]}`, 0
-  or 1); a blank Days isn't 0.
+  or 1); a blank Days isn't 0. Days with a unit are matched by an
+  amount with one, `{:days "0 d"}`.
 
   **Times of day.** A start or finish with a time draws to that time: a
   booking from 12:00 to 18:00 is six hours long. A finish that is a
@@ -5262,14 +5882,55 @@ grids of a sheet depend on each other.
 * The **Map** tab. It draws the grid in view, so zooming into a grid (or
   out) changes the map; the breadcrumb above it opens the grids around it.
   ⇤ Expand gives it the window's width, and the map fits itself again
-  whenever the panel changes size.
+  whenever the panel changes size. **Cells** draws what reads what, cell
+  by cell; **Blocks** draws how the blocks are wired (below).
 * **Nodes** are coloured by what they hold: values, formulas, **grids**
-  (▦, double-click to open the grid's map, which is zooming into it),
-  **another grid** (↗ `$` or `$!C3`: the cells outside this grid that it
-  reads or that read it, one node per grid, double-click to open that
-  grid's map) and **empty cells** a formula reads (dashed). A named cell
-  shows its name (`grand_total D8`). A cell where an error starts has a red
+  (▦), **another grid** (↗ `$` or `$!C3`: the cells outside this grid
+  that it reads or that read it, one node per grid) and **empty cells** a
+  formula reads (dashed). A node shows its name; a cell with no name,
+  *in italics*, what the text around it calls it, as a reader would: the
+  text to its left (*Unlevered beta*, its = dropped, a long question cut
+  short), and in a table of
+  rows and columns its column's heading too (*China, ERP*). A column of
+  copies, or a table one column wide, takes the heading above it (*ERP*),
+  a row of a model the label to its left (*EBIT*). It's a guess, and
+  can be wrong (a sheet that puts a value's description to its right):
+  name the cell and the node shows its name instead. Without either, a
+  node shows its address; the box under the map gives the address of
+  the one selected. A cell where an error starts has a red
   border, one showing an error passed on to it a dashed red one (§11).
+* **Tables.** A range that formulas read whole, as a lookup reads its
+  table or a sum its column, is one node, `▤ A19:D33`, holding every cell
+  in it (but a grid, which stays a node to open). Ranges that overlap are
+  one table, and a formula reading a single cell of it has an edge from
+  it. So a lookup reads as one formula reading one table, not as a
+  hundred cells each with an edge to it. A range reaching past its table
+  (a whole column, `A:D`, or room left to grow) takes in whatever else is
+  in those rows and columns.
+* **Copies.** A formula copied down a column or along a row, each copy
+  doing the same thing to its own row (or column), is one node,
+  `I5:I15`, and so are the cells the copies read in step, each copy its
+  own: the column of countries a column of lookups reads, filled in or
+  not yet (`G5:G15`, dashed when empty). A block of copies two columns
+  wide is one node too, and a copy reading another sheet's cell in its
+  own row (`=Country_ERP!B5`, `=Country_ERP!B6`, …) is still a copy, as
+  are copies that all read the same cell of another sheet.
+  A cell that isn't a copy of its neighbours, or that the copies don't
+  all read the same way, stays a node of its own.
+* **A table with headings** (its first row headings, as What drives
+  this makes, or Start a table) is drawn a node per column, named by its
+  heading: What drives this's table is its inputs → *Now* → *Low* and
+  *High* → *Curve* → *Lowest* and *Highest* → *Swing*. The column is one
+  node whatever its cells hold (each row's own input in *Now*), so a
+  cell typed over a column's formula doesn't show on the map; the
+  formula checks flag it (§26).
+* **Another grid** that this one reads and that reads it back (an input
+  sheet showing a result it feeds) is drawn twice: what this grid reads
+  on the left, the cells reading this grid on the right, since one node
+  would draw a loop no cell makes. Its cells in a real cycle with this
+  grid's (a workbook worked out by iterating, §30) are a third node, in
+  the cycle's layer, and a column run never joins a cell in a cycle with
+  one that isn't.
 * **Edges** run from what is read to what reads it; dashed when read
   through a range (`(SUM A1:A9)`), thicker for many references between
   the same two nodes. A cell inside a grid that is read from outside shows
@@ -5288,12 +5949,29 @@ grids of a sheet depend on each other.
   node says how many of its cells ran in under that ("1.2 ms, and 499
   cells under 0.15 ms each"), and the longest chain's time is then *at
   least* the sum shown.
-* **Click** a node to light up everything it reads and everything that
-  reads it, directly or not, and dim the rest; the box under the map gives
-  its formula, its time, how many it reads and is read by, and a link to
-  the cell (or to the grid's map). **Double-click** a cell's node to go to
-  the cell. Clicking the background clears it. The node holding the active
-  cell has a dashed ring that follows the selection.
+* **Coverage** colours each node by whether the tests depend on its
+  formulas (§27): all of them (●), some (◐) or none (○), and plain where
+  there are none to cover; a grid's node by everything inside it. How
+  many formulas are covered here is said above the map, and how many in
+  a node when you hover over it or click it.
+* **Click** a node to go to its cell (a grid's node selects the grid's
+  cell; a table's, copies' or run's selects all its cells) and light up everything it reads and everything that reads it,
+  directly or not, dimming the rest; the box under the map gives its
+  formula, its time, how many it reads and is read by, and a link to the
+  cell (or to the grid's map). Another grid's node is only lit: going
+  there would show that grid's map. The panel stays as it is, expanded or
+  not. **Click it again** to take the rest away, leaving the node and its
+  lineage laid out again on their own round it, the node staying where
+  it is (Fit shows them all); a third click brings the rest back,
+  dimmed. Clicking another
+  node, or the background, brings everything back. The node holding the
+  active cell has a dashed ring that follows the selection.
+* **Double-click** a node drawn as a **stack**, a second card under it,
+  to open its map: a grid's, which is zooming into it, or another grid's.
+  Only a grid whose map would draw something is a stack: one holding only
+  values nothing reads isn't, and a double-click on it says why (and, if
+  its values and formulas would show with *Unconnected*, says so); a cell
+  says it has no map to open.
 * The wheel zooms around the pointer, dragging pans; +, − and Fit are in
   the corner. Fit shows the whole map; fitting by itself (opening the tab,
   another grid, resizing the panel) stops at a scale the labels can be read
@@ -5307,90 +5985,198 @@ grids of a sheet depend on each other.
   **column runs**: cells one under another in a column, of one kind (text
   apart from other values), as one node (`B2:B2501`), so a column of
   copied formulas reading the column beside it is two nodes and one edge
-  (*Column runs* does this for a smaller grid too). At most 600 nodes are
+  (*Column runs* does this for a smaller grid too). Copies (above) come
+  first, and a block of cells wider than it's tall (a model's yearly
+  rows, the years across) runs along its rows instead: a row of unlike
+  formulas, one per year, is one node, `D38:R38`. At most 600 nodes are
   drawn, the least connected left out (and counted). A sheet with more than
   20,000 filled cells has its map drawn when the tab opens and on
   **Redraw**, not after every change, since drawing reads every cell: the
   map says when the sheet has changed since.
 
+### Blocks
+
+How the blocks of a sheet are wired, read off what each block is given:
+a box per block, its inputs down its left side, what it gives down its
+right, and a wire from what's given to each input. Wires are dragged
+here too.
+
+* **Which blocks.** The blocks in the grid in view: the grids in its
+  cells, but not a plain table of data (a table that is a block itself,
+  as the share portfolio's shares, is one). Viewing a grid that holds no
+  blocks, as a tab of the share portfolio, the map shows the level it's a
+  block of, with that block ringed, and says so above the map.
+* **Laid out** from what's given on the left to what reads on the right.
+  On the share portfolio: settings, shares and the exchange rate first,
+  given nothing; then prices and trades; then holdings and the share;
+  then performance, and the top grid's own cells reading the totals.
+* **Outputs.** Everything a block gives is on its right, whether
+  anything reads it yet or not: its named cells (prices: *quotes*,
+  *daily_prices* and the rest), and a table block's columns (shares: *symbol*,
+  *name*).
+* **Inputs.** A filled dot is an input given a reference, wired to what
+  it reads; a hollow one is given a value or a formula (its wires go to
+  what the formula reads); a dashed one isn't given anything and takes
+  its own value; a red one is given something it doesn't take, and its
+  tooltip says why. The grid's own cells that blocks are given come in as a
+  box on the left (*Cells of \$*), those that read the blocks as one on
+  the right; in a block holding blocks, its inputs given on to them are a
+  box of their own, and a grid outside it is one too.
+* **Reaching out.** A grid that isn't self-contained has a dashed border.
+  A reference from inside a block to another one, not through an input,
+  is a red dashed line, counted above the map: Make input, in the
+  Inspector's *Reaches out* at the block's cell, turns it into an input.
+  A map with none has no formula reaching out of a block; a note's link
+  or a button's write reaching out is in *Reaches out*, not on the map.
+* **Click** a block to open it, selected as a whole as its corner
+  selects it: its inputs along the top and in the Inspector. The map
+  stays where it is (it doesn't follow you into the block). On the map
+  its wires light up and its inputs are listed below, each with what
+  it's given and from which block, and what it gives. Click it again to
+  draw only it and the blocks wired to it, laid out again; a third
+  click, another block or the background brings the rest back.
+* **Double-click** a block drawn as a stack, one holding blocks of its
+  own, to open the map of the blocks inside it. A block holding none
+  isn't a stack, and a double-click on it says so. Click what a
+  block gives to go to it, and an input to go to what it's given:
+  prices' *symbols* shows the shares' symbols, as the shares' *symbol*
+  does. An input given a value or nothing opens its block.
+* **What nothing is wired from is folded.** A block gives all its
+  names, so one holding many inputs can be taller than the screen. What
+  it gives that no wire on the map comes from is folded into one row at
+  the bottom of its right side, *+50 names ▾*: click it to show them
+  all, and *fold 50 ▴* to fold them again. While you drag a wire from an
+  input, a folded block shows the names it could take, over what's below
+  it, and folds them again when you let go. A block with only one such
+  name shows it.
+* **Drag to wire.** Drag from what a block gives to another block's
+  input (or from the input to it): the input is given it, written as
+  its ▾ would write it (*performance's daily_prices ← prices!daily_prices*, said
+  under the map), one Undo taking it back. Dropping a table on an input
+  that takes a list gives the table's column named as the input:
+  trades' *trade_log* on prices' *symbols* gives *trades!trade_log!symbol* (a table
+  still waiting for its answer from the web is judged by the columns it
+  says it gives, or its last answer had; when nothing says, it's given
+  whole, and the map says to give one column of it if it's a table). Drag an input's
+  wire away from the ports and let go: it's taken away, and the input is
+  back to its own value. A wire to an input the block no longer has (the
+  block changed since) shows as an input in red, saying so; drag it away
+  from the ports to take it away too. A block can't be given what it gives itself, nor
+  what reads it (performance reads prices, so performance's *worth*
+  can't go to prices): the map says so.
+* **Only what fits.** While you drag from what a block gives, the
+  inputs it fits are lit and those it doesn't are dimmed (point at one
+  to see why): settings' *provider*, text, lights prices' *provider*
+  and dims its *symbols*, which takes a list. Dropped on one that
+  doesn't fit, nothing changes and the map says why. Kinds, units and
+  a table's columns all count: performance's *rates*, a table of
+  currency and rate, isn't given holdings' value in pounds. Something with nothing in it
+  yet (waiting for the web, or in error) is judged by what each side
+  says it takes and gives; when one says nothing, it's given, and
+  checked once its answer comes.
+* **What a drag can't do.** An input given a formula reading several
+  things, `(UNIQUE trades!trade_log!symbol)`, is written in the Inspector; a
+  wire dropped on it replaces the formula (Undo brings it back). A named
+  cell of the grid in view that isn't in a block, or a grid outside it,
+  is on the map only once something reads it: give it the first time in
+  the Inspector's Inputs, with ▾.
+
 ## 25. Units
 
-A number can say what it measures: 5 km, 12.5 m/s, $40, 20 °C. Adding a
-metre to a dollar is then flagged, multiplying and dividing make new
-units (metres over seconds is m/s), and a kilometre plus 500 metres is
-1.5 km.
+A number can say what it measures: 5 km, 12.5 m/s, \$40, 20 °C. It's
+then one value, the amount with its unit. Multiplying and dividing make
+new units (metres over seconds is m/s), a kilometre plus 500 metres is
+1.5 km, and adding a metre to a dollar is an error that says why.
 
 * **Giving a value a unit.** Type it with the value: `5 km`, `12.5 m/s`,
-  `$40`, `-3 kg`, `20 °C`. That unit belongs to the value, not to the
-  cell: clearing the cell, or typing `7` or `3 h` over it, leaves no km
-  behind.
+  `$40`, `-3 kg`, `20 °C`. The number keeps the unit it was typed in
+  until it's typed again: clearing the cell, or typing `3 h` over it,
+  leaves no km behind, and a plain number typed over it keeps it (`14`
+  over `7 d` is `14 d`). A number that measures nothing (a ratio, a
+  share, a count) is typed with `u`: `5 u`.
 * **Giving a cell a unit.** The format bar's **unit** field (beside
   Format) sets the unit of the selection; on a column, row or grid header
   it becomes a rule. The Rules tab takes `:unit` in a rule:
   `{:area "D:D" :unit "km"}`. Emptying the field, or *Clear formats*
   (cell menu), removes it.
   Typed, °F is `degF` and Δ°C `delta-degC`.
+  * A plain number typed into a cell with a unit is in that unit, and
+    the unit is written with it: 5 in a km column is `5 km`. So changing
+    the cell's unit later changes only how it's shown: 5 km in a cell
+    given miles shows 3.11 mi. Changing a unit that was set says how
+    many numbers typed under it keep theirs, and which are of another
+    kind than the new one (and so errors).
+  * A plain number a formula gives a cell with a unit is in that unit
+    too, as a typed one is.
+  * A quantity of another kind than the cell's unit (`5 kg` in a km
+    cell) is an error, #UNIT, saying to type it in km or change the
+    cell's unit. Under a number rule (*Holds numbers*) with *refuse*,
+    it's refused as it's typed (`12 kg` on a litres row of a stock
+    count).
 * **A unit from each row.** In a table whose rows are counted in their
   own units (milk in L, butter in kg, cups each), a rule's unit can come
   from a column of the same row: `{:column "On hand" :unit {:from
   "Unit"}}` (in the Rules tab, the unit `from Unit`). A plain number typed
   on the milk row is then litres, `16` is 16 L, and a new item's row
-  takes its unit from its own Unit cell. Retyping a Unit cell reads its
-  row's numbers again in the new unit. A Unit cell that isn't a unit
+  takes its unit from its own Unit cell. A Unit cell that isn't a unit
   (or `unitless`) leaves its row's numbers unknown, and says so.
+  A row's currency is shown by its symbol, as the row has its code: in a
+  column `{:from "currency"}`, \$351.23 on the USD row and €158.02 on the
+  EUR one. A price typed in pence on a GBP row stays as you typed it,
+  `74.30 p`, and so does one a join brings in from another table (a
+  quote of 102.90 p beside yesterday's 102.85 p); an amount worked out
+  there is in pounds.
   A rule can build on the row's unit: `{:from "Unit" :per "d"}` is so
   much a day (L/d on the milk row, kg/d on the butter's), `{:from "Unit"
   :under "GBP"}` so much money a unit (GBP/L, GBP/kg).
+  A bound with no unit on such a column, *at least 0*, is in each row's
+  unit: 0 L on the milk's row, 0 kg on the butter's. On a column of one
+  unit, a bound says it: *at least 0 km*.
 * **Units in tables a formula makes, and in code.** Code reading a
-  table's rows (`filter`, `map`, a case's rows) sees each number in its
-  base unit, without the unit: 30 L is `0.03` (m³). Work in those
-  numbers and hand them back as they are; the units come back where
-  they're shown:
-  * A table a formula lays out (`as-grid`, `steps`) shows a value it
-    took unchanged from a table in that table's unit, and formulas
-    reading it get the unit too: `=SUM(plan!on_hand)` over milk in L and
-    flour in kg says it mixes them. A column the code works out (days
-    left, an order's cost) gets its unit from a rule on the formula's
-    grid, `{:column "days_left" :unit "d"}`. Where the grid has units in
-    other columns, check lists a number column with none, naming the rule
-    to give it.
+  table's rows (`filter`, `map`, a case's rows) sees each number with its
+  unit: the milk's on hand is `18 L`. Work with them and hand them back
+  as they are:
+  * A table a formula lays out (`as-grid`, `steps`) shows each value in
+    its unit, and formulas reading it get the unit too:
+    `=SUM(plan!on_hand)` over milk in L and flour in kg is an error that
+    says it mixes them. A plain number the code works out takes its
+    column's unit from a rule on the formula's grid, `{:column
+    "days_left" :unit "d"}`. Where the grid has units in other columns,
+    check lists a number column with none, naming the rule to give it.
   * A view of such a table (`=plan` shown with `(grid-view)`) shows it as
     the table shows it: its rules, units and formats.
   * Rows written out in a case or a call (`(assert-case .. {:counts
     [{:item "Milk" :unit "L" :on_hand "18 L"}]} …)`) take a quantity as
-    text, read in its base unit where the rows meet the table; one of
-    another kind than its row's is refused. A bare number there, in a
-    column whose unit isn't its kind's base (litres, not days, kilograms
-    or a currency), is a likely mistake (§26): 18 would be 18 m³.
+    text; one of another kind than its row's is refused, and so is a
+    bare number in a column with a unit (`18`: write `"18 L"`).
   * Comparing a row's number with a written one: compare it with
     another of the row's (`(<= (:on_hand r) (:reorder_at r))`), or write
-    the unit, `(< (:on_hand r) "5 L")`. A quantity written as text
-    compares by its value, against a number or another quantity.
+    the unit, `(< (:on_hand r) "5 L")`. Rounding it in its row's unit:
+    `(CEILING short (with-unit 1 (:unit r)))` is whole litres for the
+    milk and whole kilograms for the butter.
   * `SUMPRODUCT` over a table whose units differ by row (litres times
     pounds a litre, kilograms times pounds a kilo) is in pounds.
   * Inside a block, a table it takes as an input (`items!cost`) has the
     units of the table it's given, or of its sample rows when given none.
   * A single input given in a case or a call takes a quantity as text
-    too, `{:cover "0 d"}`, checked by its rules as the number it is.
+    too, `{:cover "0 d"}`, checked by its rules.
 * **Unitless, unknown.** A number that measures nothing, on purpose (a
-  ratio, a share, a count), is **unitless**: say so with the unit
-  `unitless` (the unit popover's *Unitless* tile, or `:unit "unitless"`).
-  A percentage format, units that cancel (km ÷ m) and a number written in
-  a formula (`(* x 2)`) are unitless too. It shows nothing beside the
-  number and scales any quantity: 0.5 unitless × `$600/d` is `$300/d`. In a
-  sheet with units, a number typed with **no** unit into a cell nothing
-  gives one is **unknown**, not unitless: 16 × £1.10/L isn't £/L, since
-  nothing says what the 16 measures. An unknown also shows nothing beside
-  it (both would be noise), its number as it would read were its
-  unstated numbers scalars: 4 cans × 20 L shows 80, and the status bar
-  sums it so, unlabelled; the Inspector's Unit row tells them apart
-  ("unitless, from C:C's rule", "unknown: nothing says what this number
-  measures"), and where an unknown meets a quantity, check (the runner)
-  names the number to give a unit, once, not every formula after it. A
-  rule `{:column "On hand" :stated-unit true}` flags a number in its
-  cells with no unit said (with `:refuse true`, refuses it as typed),
-  counted with the invalid cells (§16). A sheet with no units has
-  neither: nothing is worked out there.
+  ratio, a share, a count), is **unitless**: type it `5 u`, or say so
+  with the unit `unitless` (the unit popover's *Unitless* tile, or `:unit
+  "unitless"`). A percentage format, units that cancel (km ÷ m) and a
+  number written in a formula (`(* x 2)`) are unitless too. It shows
+  nothing beside the number and scales any quantity: 0.5 unitless ×
+  `$600/d` is `$300/d`. In a sheet with units, a number typed with **no**
+  unit into a cell nothing gives one is **unknown**: nothing says what
+  it measures. Its hover says so, for you to type it with its unit (`2
+  kg`) or as `2 u`; Find **in units** with nothing typed lists them all
+  (§11), and its Replace gives them a unit at once; check (the runner)
+  lists them under *Unit unknown*. Times a quantity it gives the
+  quantity's unit (16 × £1.10/L is £17.60/L), so it's the thing to put
+  right. A rule `{:column "On hand" :stated-unit true}`
+  flags a number in its cells with no unit said (with `:refuse true`,
+  refuses it as typed), counted with the invalid cells (§16). A sheet
+  with no units has neither.
 * **The unit popover.** Focusing or clicking the unit field opens a
   gallery of units, as the format field opens the format gallery:
   * a **search** (*fahrenheit*, *mile*, *speed*, *swiss*, by unit, its
@@ -5406,36 +6192,21 @@ units (metres over seconds is m/s), and a kilometre plus 500 metres is
     one*);
   * **your own units** first (below), then the units of the kind the
     active cell shows (a temperature's °C, °F, K; a change's Δ°C, Δ°F,
-    K, never °F; a speed's km/h, m/s, mph …, and for a unit of parts
+    ΔK; a speed's km/h, m/s, mph …, and for a unit of parts
     such as $/h each part swapped: $/min, $/d), then every kind's usual
     units with their names (each group one kind, whose units convert to each other: current,
-    voltage and resistance apart, and money labelled as currencies that
-    don't; the cell's own kind isn't listed twice), and *No unit*;
+    voltage and resistance apart, years apart from days, and money
+    labelled as currencies that don't; the cell's own kind isn't listed
+    twice), and *No unit*;
   * each **tile** the active cell's value in that unit, when it's a
     number of that kind (*mi · mile · 3.11 mi*); a click gives the
     selection the unit and closes it. Typing in the field still works
     (Enter applies); Esc, or a click elsewhere, closes it.
-* **What the number is.** A value is held in the **base unit** of its kind
-  of quantity: metres, kilograms, kelvin, radians, amperes, moles, bytes,
-  each currency as itself, and **days** for time. So `5 km` holds 5000, and
-  `90 min` holds 0.0625. Days rather than seconds, because dates are serial
-  days (§15): 10:30 plus `10 min` is 10:40. A plain number typed into a
-  cell that has a unit is in that unit: 5 in a km column is 5 km (it holds
-  5000), much as Excel reads 5 typed into a percent cell as 5%. Changing a
-  cell's unit therefore *relabels* plain numbers (5 km becomes 5 mi), but
-  *converts* numbers typed with a unit (a cell typed `5 km` shows 3.11 mi).
-  A plain number typed over one typed with a unit keeps that unit: `14`
-  over `7 d` is `14 d` (a unit typed with it, `2 wk`, takes over; a cell
-  cleared has none to keep).
-  A number typed with a unit of another kind than its cell's (`5 kg` in a
-  km cell) shows in its own unit, and is flagged. Under a number rule
-  (*Holds numbers*) it's invalid too, and the rule's *refuse* refuses it
-  as it's typed (`12 kg` on a litres row of a stock count).
 * **Where a unit shows.** The format bar's unit field shows the active
   cell's own unit (or its column's), with a formula's worked-out unit as
   its placeholder. The Inspector's Unit row says where the unit comes
-  from (its own, a rule, typed with the number, worked out), and its
-  Value row that the number is in base units. The status bar's sum and
+  from (its own, a rule, typed with the number, its value's): `3 u` is
+  *unitless*, and a number nothing gives a unit is *unknown*. The status bar's sum and
   average are in the selection's unit when its numbers share a kind.
 * **Showing.** A cell shows its value in its unit. The number format
   applies to the number in that unit, and the unit follows it: `1,234.50
@@ -5443,9 +6214,11 @@ units (metres over seconds is m/s), and a kilometre plus 500 metres is
   something is written as money is, `$600/d`, `€9.36/person` (and typed
   so too). A number format that writes the currency itself
   (`£#,##0.00`) isn't followed by it again: a GBP cell shows `£83.60`,
-  not `£83.60 GBP`. The unit shown is
-  the cell's own, else a rule's, else the unit worked out from its formula
-  (below); a cell a spill reaches shows the anchor's. A cell whose number
+  not `£83.60 GBP`. Words a format writes after the number go after the
+  unit: `0 "late";0 "early";"on time"` shows `21 d late`, `3 d early`,
+  and `on time` with no unit, as no number is shown. The unit shown is
+  the cell's own, else a rule's, else the value's own (below, *Preferred
+  units*); a cell a spill reaches shows the anchor's. A cell whose number
   format shows a date or time doesn't add a unit, because the format already
   says what the number is.
 * **Money in its symbol.** A cell whose unit is money with a symbol of
@@ -5465,15 +6238,15 @@ units (metres over seconds is m/s), and a kilometre plus 500 metres is
   rule, `{:area "B:B" :unit-shown false}`; a cell's own setting wins over
   its column's, so one cell can show it again): the numbers are still
   written in the unit (5 km in a km column is 5, not 5000), without it
-  beside them, and the value keeps it (arithmetic, conversions, warnings,
+  beside them, and the value keeps it (arithmetic, conversions, errors,
   the Inspector, the unit field, `unit`). Only the unit the cell is meant
-  to show goes: a value shown in another (7 EUR typed into a CHF column,
-  flagged) keeps its unit, or a bare 7 would read as CHF. Where the unit
+  to show goes: a value shown in another keeps its unit, or a bare 7
+  would read as the column's. Where the unit
   is then said is the sheet's to lay out: a header cell can say it once
   with `unit`.
 * **`(unit B2:B9)`** gives the unit the cells show, as text, `"CHF"`
   (`(str "Price (" (unit B2:B9) ")")` for a header): their own, a rule's,
-  typed with the number or worked out from a formula; `""` when none has
+  or their value's; `""` when none has
   one; empty cells and text (a heading in the range) don't count. Cells
   showing **different units are an error, `#UNIT`**, naming each and
   where (*B2:B9 mixes units: CHF (B2:B7); EUR (B8)*), and counted and
@@ -5488,108 +6261,122 @@ units (metres over seconds is m/s), and a kilometre plus 500 metres is
   recomputes what reads those cells. `(unit 5)` says it takes a
   reference. The Show switch reaches renderers as `(:unit-shown ctx)`,
   so every renderer that writes the cell's unit leaves it off.
-* **Formulas compute with plain numbers**, so arithmetic is right whatever
-  the units are: 1 km + 500 m is 5000 + 500 in metres, which shows as 1.5 km.
-  The result's unit is worked out from the formula:
-  * `+` and `-` keep the first operand's unit.
-  * `*` and `/` combine units (km/h, m², $/h). Units of the same kind merge
-    into the first one: km × m is km², km/h × s is km, mL × £/L is £.
-  * A unitless number scales a quantity; an unknown one makes the result
-    unknown (above).
-  * A result with no unit left is a plain number: 1 km / 500 m is 2.
-  * Giving a formula cell a unit of the same kind shows its result in that
-    unit (a speed worked out in m/s shown in km/h). A unit of another kind
-    is a warning.
-* **A sheet with no units doesn't work them out.** Until a sheet has a
-  unit somewhere (a cell's or a rule's unit, a number typed with one, a
-  formula giving one, such as `(with-unit A1 "km")` or `"5 km"`) or a
-  date or time format, formulas don't work their units out, so they run
-  faster (an edit reaching many cells takes 20–40% less). The first one
-  makes the sheet work out every formula's unit, once, which takes a
-  moment on a big sheet (under a second at 30,000 filled cells, about
-  nine at 300,000); removing the last one does the same. Until then the
-  Inspector's Unit row says *none* for every formula, where it would
-  otherwise say *unknown* for one whose unit can't be worked out.
-  Once a sheet has units, a formula works its unit out again only when
-  it changes or something it reads changes kind (another unit, text,
-  empty, an error, a unit or date format given or taken away): typing a
-  new number of the same unit costs about what it would on a sheet with
-  none. What an edit reaches through a spilled result or a grid made
-  from a table still works its units out each time.
-* **Units in formulas** are written as text, as dates are:
-  `(+ A1 "10 min")`, `(> A1 "5 km")`, `(* B2 "$12/h")`. The operators and
-  Excel's functions read quantity text as its value in base units, as they
-  read `"$12"`, `"50%"` and `"2026-01-01"`. A plain number in a formula has
-  no unit, so `(+ A1 1)` on a length adds one metre, and that's flagged.
-  `(in-unit A1 "mi")` gives the plain number of miles in A1, and
-  `(with-unit B1 "km")` takes a plain number B1 as kilometres.
-* **Functions pass units through.** Every Excel function and every
-  function of the standard library says how: `SUM` and `MAX` keep the
-  unit of what they're given, `ROUND` and `INDEX` the first argument's,
-  `COUNT` and `MATCH` give a plain number, `VAR.S` of lengths is in km².
+* **Formulas.** Quantities are written as text, as dates are:
+  `(+ A1 "10 min")`, `(> A1 "5 km")`, `(* B2 "$12/h")`. The operators
+  and Excel's functions read quantity text as that quantity, as they
+  read `"$12"`, `"50%"` and `"2026-01-01"`.
+  * Adding, taking away and comparing need one kind, and convert: 5 km
+    + 250 m is 5.25 km, and `(= A1 "5000 m")` of 5 km is TRUE. The
+    answer is in the first unit (below, *Preferred units*, for
+    another).
+  * Two kinds (km and \$), or a quantity and a plain number, are an
+    error, #UNIT, that says what to write: `(+ A1 1)` of 1 km says to
+    give the 1 a unit, as `"1 km"`. A written 0 needs one too,
+    `(max "0 km" A1)`, as `5 kg + 0` would hide a mistake.
+  * `*` and `/` combine units (km/h, m², \$/h). A plain number scales:
+    2 × 5 km is 10 km. A result with no unit left is a plain number:
+    `(/ A1 "1 km")` of 5 km is 5, and 500 g ÷ 2 kg is 0.25.
+  * `(in-unit A1 "mi")` gives A1 in miles, 3.11 mi for 5 km, still a
+    quantity; `(/ A1 "1 mi")` is the plain number of miles.
+    `(with-unit B1 "km")` takes a plain number B1 as kilometres (a
+    number that has a unit already is an error: use `in-unit`). An
+    infinity says its unit too, `(with-unit ##Inf "km")`, shown as
+    ∞ km: a limit that any distance is under.
+  * Giving a formula cell a unit of the same kind shows its result in
+    that unit (a speed worked out in m/s shown in km/h). A result of
+    another kind is an error saying which. The same goes for the cells a
+    result spills or is laid out into: a plain 5 spilled into a column
+    in km is 5 km, and 3 kg there is an error.
+  * An edit that gives a unit and numbers together, such as a column
+    made m and its rows typed 2000 and 3500, reads the numbers in that
+    unit. Changing a unit alone keeps the numbers already typed in the
+    old one.
+  * A mistake is an error where it happens, and the cells reading it
+    show it too, so a wrong number never travels on. `IFERROR` hides it,
+    as it hides any error.
+* **Functions pass units through,** your own included. `SUM` and `MAX`
+  keep the unit of what they're given, `INDEX` and `LARGE` the first
+  argument's, `COUNT` and `MATCH` give a plain number, `VAR.S` of
+  lengths is in km², and `(defn twice [x] (* 2 x))` of 5 km is 10 km.
   Dates: `WORKDAY`, `EDATE`, `EOMONTH` and `week-start` take a date and
-  give a date, with a plain number of days or months beside it; `YEAR`,
-  `WEEKDAY`, `NETWORKDAYS` and `DATEDIF` give plain numbers; `DATE` and
-  `TODAY` make a date. Text functions (`LEFT`, `TEXT`, `str`) give text.
-  Clojure's common ones (`max`, `inc`, `first`, `take`, `count`) do too.
-  Giving a date function a length, say, is flagged.
-* **Your own functions.** A function in a library has its unit worked
-  out from its body, with its parameters standing for what it's given:
-  `(defn twice [x] (* 2 x))` gives km when given km, and a mistake inside
-  it (adding kg to x) is flagged on the cell calling it, naming the
-  function. To say it yourself, give it `:units`, which wins:
-  `(defn total {:units :same} [& xs] …)`; `:same`, `:plain`, `:text`,
-  `{:from 0}` (the first argument's unit) and `:date` are the usual
-  ones. A renderer or a view (`^:renderer`, `^:view`) gives what isn't
-  a number, without saying. A body that can't be followed (one taking a
-  function, as `map` does, a loop, a function calling itself) gives an
-  unknown unit:
-  nothing is shown or flagged, and the Inspector's Unit row names the
-  function. A formula giving a table or a map says *not a number*
-  there.
-* **Compiled functions and blocks you call.** A function compiled from
-  cells (§58) knows what each of its inputs and outputs measures, as the
-  sheet showed it when it was compiled; a block you `call` is read from
-  its cells. A call gives its output's unit:
+  give a date; `YEAR` and `WEEKDAY` give plain numbers, `NETWORKDAYS`
+  working days (`wd`), `YEARFRAC` years (`yr`); `DATE` and `TODAY` make a
+  date. `WORKDAY`'s days are working days, `10` or `"10 wd"`: a length
+  of time, `"2 wk"` or `"10 d"`, is an error, as its days aren't all
+  working days. Where any other date function wants a number (`EDATE`'s
+  months, `DATE`'s day), an amount is an error. Text functions (`LEFT`,
+  `TEXT`, `str`) give text, and `str` of a
+  quantity writes its unit: `(str A1)` of 3 kg is `"3 kg"`. `TEXT` with a
+  format that writes a currency, `"£#,##0"`, takes an amount of that
+  currency: 10000 GBP under `"[$€]#,##0"` is an error, not €10,000. A formula
+  whose answer is text that reads as a quantity, `(str 3 " kg")` or
+  `(IF late "36 h" "2 wk")`, puts that quantity in its cell, as typing
+  `3 kg` does; other text stays text. `TEXT`'s answer is always text, as
+  converting to text is what it's for: `=TEXT(10000,"£#,##0.00")` is
+  £10,000.00, ten characters long. A function
+  that tests values against a number takes it with its unit:
+  `=COUNTIF(B2:B9,">2 km")`, not `">2"`. A total of a list that may be
+  empty says its unit, `(SUM "0 km" (filter …))`, as an empty list's
+  total is a plain 0.
+  * One branch giving one kind and another another, `(IF up A1 B1)` of
+    km and \$, is an error when the second is taken. To choose between
+    rows of a table whose units differ (milk in L, butter in kg), look
+    the row up once, outside the `IF`, and choose in it.
+  * A function giving a table or a map gives each value with its unit.
+* **Code you write gets values as they are.** A cell's value, a row's
+  `(:on_hand r)` or an argument may be a quantity, 18 L, not the plain
+  number 18, so your code takes that into account. To work with the plain
+  number, take it out in the unit you mean: `(/ w "1 kg")` is the number
+  of kilograms, whatever unit w was typed in, and `(/ (- end start) "1
+  d")` the number of days. Give a number that stands beside a quantity
+  its unit: `(max "0 L" short)`, not `(max 0 short)`; start a total with
+  one, `(reduce + "0 £" costs)` or `(SUM "0 £" …)`; give a bound its
+  unit, *at least 0 d*; and give a test's inputs theirs,
+  `{:on_hand "18 L"}`. A `def` in a library can't use the sheet's own
+  units, as they're read after it loads: write a function,
+  `(defn sample [] …)`. RecDep doesn't guess which unit a plain number
+  was meant to be in: it refuses it where it meets a quantity and says
+  what to write (`write "0 L"`). JavaScript's own
+  functions (`js/Math.round`, `js/isFinite`) refuse a quantity too: take
+  the number out first.
+* **Rounding a quantity says its unit,** since 2.5 km is also 1.55 mi:
+  `(ROUND A1 1 "km")`, and `ROUNDUP` and `ROUNDDOWN` alike. Where its
+  kind has only one unit in the grid (a currency), `(ROUND A1 2)` is
+  enough. A multiple says its unit: `(CEILING A1 "10 mi")`,
+  `(MROUND B3 "15 min")`; a temperature goes to a multiple like
+  `"5 Δ°C"`. `INT` and `TRUNC` of a quantity are refused, saying what to
+  write (`(FLOOR.MATH x "1 km")`); `QUOTIENT` and `quot` of two of one
+  kind give a plain count, and `MOD` and `mod` what's left, in the
+  first's unit. Plain numbers round as in Excel, and dates and times
+  too: `=INT(B4)` of a date and time is its date.
+* **Blocks and compiled functions you call.** An input with no unit
+  takes any kind, and its answers carry what it's given: one block
+  averaging a column gives an average length given lengths and an
+  average in \$ given dollars. An input given a unit takes that kind,
+  converted (miles into a km input), and refuses another kind or a plain
+  number, 0 too, saying what to write (`8` for an input in kW: write
+  `"8 kW"`). A call gives its outputs with their units:
   `(payback_years_fn {:price_growth 0.06} :payback_years)` shows 7 yr,
-  and so does a `what-if` over it. Without an output's name it gives all
-  of them, each shown in its own unit, `payback_years 8 yr`: in the
-  cell, the Inspector and a copy. One read from that keeps its unit:
-  `B17!payback_years`, `(:payback_years B17)`, `get`, `->`, a `let`
-  that takes it apart. Where units can't be followed (through `map` or
-  a `fn`, or a map changed with `update`) the cell is flagged: its
-  number is in base units, 2922 days for 8 years. Give the cell the
-  unit, or read the output where the function is called. An input given something it doesn't measure is
-  refused, the cell showing #UNIT and what to write:
-  * a plain number for an input in kW: `8` would be taken as base units,
-    not kilowatts, so write `"8 kW"` (in days, kilograms, metres or a
-    currency, the units numbers are kept in, a plain number is taken:
-    14 for an input in days is 14 d);
-  * a number whose unit can't be told (from a `map`, say): give it a
-    cell or a quantity whose unit is known. Not `with-unit`: such a
-    number may be in base units already, and it would be converted
-    again;
-  * another kind (a length for a mass), or a quantity for an input
-    that's a plain number;
-  * text that's a number with no unit (`"8"`, as for `8`), or in a unit
-    that isn't known there.
-  A cell, a quantity written as text, and 0 are taken as they are. The
-  refusal stays until the formula or what it reads changes kind.
+  and so does a `what-if` over it; one read from all the outputs keeps
+  its unit (`B17!payback_years`, `(:payback_years B17)`).
 
   A function compiled from cells with units of your own (below) also
   remembers what they were: box was 12 pcs. Where it's called, they must
   be the same. If one isn't defined there, or is something else (a box
   of 24), the call is refused, whatever it's given, and says what each
-  was and what to add to `custom-units`. Defining it another way that
+  was and what to define (`defunit`). Defining it another way that
   comes to the same is fine. If you change a unit, compile the function
   again. The units that count are the nearest library's to the cell
   calling it. So are those named in text in its formulas, or in the
   library functions they use. Cells from grids where a unit differs
   can't be compiled into one function. A block you `call` uses its own
-  grid's units: those its inputs you give and its outputs you ask for
-  are in must be the same where you call it. Text you give it (`"1 box"`)
-  is read with its units too, not with yours. A compiled function's test cases use the units
-  it was compiled with.
+  grid's units, and what it gives keeps its unit (below, *Units of your
+  own*). Text you give it (`"1 box"`)
+  is read with its units, so if its box isn't yours the call is refused:
+  define it alike in both, or give it in a unit they share (`"12 pcs"`).
+  The same goes for text in a block's binding, and in an instance's
+  values. A compiled function's test cases use the units it was compiled
+  with.
 * **Completing units.** After a number in quantity text — in a string,
   `"10 delta`, or as a cell's whole formula, `20 fahr` — the formula bar
   offers units, grouped by kind as the unit dropdown's are, so Δ°C and °F
@@ -5599,49 +6386,56 @@ units (metres over seconds is m/s), and a kilometre plus 500 metres is
   takes it. After a `/` or `*` (`"12 $/hou`) only units of one part are
   offered, for that part. Nothing pops up for other strings, or while a
   number is being typed.
-* **Points and differences.** An absolute temperature (°C, °F) and a date
-  are *points* on a scale. A temperature change (`Δ°C`, `Δ°F`, or K) and a
-  duration (`10 min`, `3 d`) are *differences*.
-  * A point plus a difference is a point: 20 °C + 10 Δ°C is 30 °C (raised by
-    10 degrees), and 10:30 + 10 min is 10:40.
+* **Points and differences.** A temperature (°C, °F, K) and a date are
+  *points* on a scale. A temperature change (`Δ°C`, `Δ°F`, `ΔK`) and a
+  length of time (`10 min`, `3 d`) are *differences*.
+  * A point plus a difference is a point: 20 °C + 10 Δ°C is 30 °C, and a
+    date + `"7 d"` is a week later. A date plus a plain number is an
+    error that says to write `"7 d"`.
   * A point minus a point is a difference: 30 °C − 20 °C is 10 Δ°C, and a
     date minus a date is in days.
-  * Adding two points, or multiplying or dividing a point, is flagged.
+  * Two points added are fine on the way to an answer that is one point
+    or a difference: `(/ (+ high low) 2)` is their mean. Adding two as
+    the answer, or multiplying a point, is an error, and so is a price a
+    degree times a temperature: take the difference from a known point
+    first.
+  * Days aren't converted to months or years: `EDATE` moves by months,
+    `YEARFRAC` gives years, and a year (`yr`) is a kind of its own.
 
   `"10 °C"` always means the temperature 10 °C. A rise of ten degrees is
   `"10 Δ°C"`, typed `delta-degC` (and `delta-degF`; `degC` and `degF` are
   °C and °F). A cell whose number format shows a date (with or without a
-  time) is a point in time. A time-of-day format (`hh:mm`) counts as a
-  duration, since Excel sheets use it for hours worked.
-* **Warnings, not errors.** The value is still a correct number, so it
-  stays: dependents see it, and nothing turns into an error. The cell gets
-  an amber corner (bottom left: a name has the top left, a failed
-  validation the top right), hovering says why, the Inspector's Unit row
-  lists the warnings, and the status bar's "⚠ n units" goes to each
-  flagged cell (Shift-click: back). The warnings are:
-  * adding or comparing different kinds: km and $, km and kg;
-  * adding a plain number to a quantity (except 0, or an empty cell);
-  * adding two points, or multiplying a point;
-  * a plain number expected but a quantity given (`EXP`, `LN`, `CONVERT`);
-  * a date expected but another quantity given (`WORKDAY` on a length),
-    or a quantity other than a time given as a number of days;
-  * a range given to `SUM`, `AVERAGE`, `MAX` … that mixes kinds;
-  * a formula giving m/s in a cell whose unit is kg;
-  * a formula giving a plain number in a cell whose unit isn't scale 1
-    (it's taken as base units: 6 shows as 0.006 km in a km cell);
-  * a number typed with a unit of another kind than its cell's;
-  * a value with a unit in a cell whose number format shows money
-    (`$#,##0`), when the unit isn't that money: a rate, `56.25 USD/h`,
-    typed into a column of day rates shown as dollars is flagged *a rate
-    where an amount is shown*, and so is a formula giving such a rate in
-    a cell shown as dollars (an hour is a 24th of a day, so 56.25 USD/h
-    is 1,350 a day: a working hour is a unit of your own, *New unit…*);
-  * a number typed with a unit of another kind than the values typed
-    near it in its column (two or more, all of one kind): `56.25 USD/h`
-    among `$600`, `$700` is *a rate among amounts*.
+  time) holds a date. A time-of-day format (`hh:mm`) is a length of time
+  since midnight, as Excel sheets use it for hours worked. `(TIME 12 0 0)`
+  and half a day are the same value: with no format it shows as `0.5 d`,
+  and under `hh:mm` as 12:00.
+* **A rate where an amount is shown** is flagged: the value stays, the
+  cell gets an amber corner (bottom left), hovering says why, the
+  Inspector's Unit row lists it, and the status bar's "⚠ n units" goes
+  to each (Shift-click: back). It's a value with a unit in a cell whose
+  number format shows money (`$#,##0`) when the unit isn't that money:
+  `56.25 USD/h` typed into a column of day rates shown as dollars (an
+  hour is a 24th of a day, so 56.25 USD/h is 1,350 a day: a working hour
+  is a unit of your own, *New unit…*); and a number typed with a unit of
+  another kind than the values typed near it in its column (two or more,
+  all of one kind): `56.25 USD/h` among `$600`, `$700`.
+* **Blanks.** A blank cell reads as what its column's *A blank reads
+  as…* says, such as 0 km, wherever it's read. Without that, a blank
+  beside a quantity is an error, saying to give the column that setting
+  or test it with `ISBLANK` first. `ISBLANK` says it's blank either way,
+  and `SUM`, `AVERAGE` and `COUNT` skip it.
 * **Currencies don't convert.** Each currency is a kind of its own, so
-  $ + € is flagged, because no rate is fixed. A rate is a value in $/€:
-  A1 in € times B1 in $/€ is in $.
+  \$ + € is an error, because no rate is fixed. A rate is a value in
+  \$/€: A1 in € times B1 in \$/€ is in \$.
+* **Pence are pounds.** `p` (or `GBX`, as London quotes prices) is a
+  hundredth of a pound, so `74.30 p` + `£1` is 174.3 p, converted as
+  `cm` is to `m`. A rate between them is never written: a row of rates
+  whose unit would come out £/p is an error, saying amounts in pence are
+  given the pound's row.
+* **Workbooks from Excel.** A workbook has no units. Its formulas that
+  need Excel's own rules (a date plus 7, a date times a number) are kept
+  inside `(excel …)`, which gives Excel's answers there. It's for those,
+  not for formulas of your own.
 * **The units.** Combine them with `/`, `*`, `·` or a space, with powers
   as `^2`, `²` or `m2`: `m/s^2`, `kg·m/s²`, `N m`, `$/h`, `1/s`.
 
@@ -5649,8 +6443,8 @@ units (metres over seconds is m/s), and a kilometre plus 500 metres is
   |---|---|
   | length | m km cm mm µm nm, in ft yd mi nmi |
   | mass | g kg mg µg t, lb oz |
-  | time | s ms µs ns min h d wk yr |
-  | temperature | K, °C °F (degC degF), Δ°C Δ°F (delta-degC delta-degF) |
+  | time | s ms µs ns min h d wk; and kinds of their own, years yr and working days wd |
+  | temperature | K °C °F (degC degF), ΔK Δ°C Δ°F (delta-K delta-degC delta-degF) |
   | area, volume | ha acre, L mL cL dL (or l ml …) gal |
   | speed | mph kn (and any length / time: km/h, m/s) |
   | force, energy, power | N kN lbf, J kJ MJ cal kcal Wh kWh MWh, W mW kW MW GW hp |
@@ -5658,7 +6452,7 @@ units (metres over seconds is m/s), and a kilometre plus 500 metres is
   | electrical, frequency | A mA V mV kV Ω kΩ (ohm), Hz kHz MHz GHz |
   | amount, data | mol, B kB MB GB TB KiB MiB GiB bit |
   | angle | rad deg ° |
-  | currency | $ € £ ¥, and USD EUR GBP JPY CHF CAD AUD NZD CNY INR SEK NOK DKK |
+  | currency | $ € £ ¥, and USD EUR GBP JPY CHF CAD AUD NZD CNY INR SEK NOK DKK; p (GBX), a penny |
 
   An angle is a kind of its own (radians at base), so `(SIN A1)` on
   `30 deg` is 0.5. There's no "C" (coulomb, or Excel's Celsius in
@@ -5668,41 +6462,87 @@ units (metres over seconds is m/s), and a kilometre plus 500 metres is
   `201.168 m`, or *a kind of its own*) and the SI prefixes it takes (`k`,
   `kM`); each of your units is listed with what it is, to **Edit** or
   remove (**✕**; refused while another unit is defined in it: crew in
-  person). A mistake is said in the form, checked as the engine would: a name already a unit, a definition in unknown
-  units, a circle. Each change rewrites the `custom-units` of the library
-  whose map is in effect for the active cell (the nearest grid's that
-  defines one, else My library), a unit a line, by name (comments inside
-  the map aren't kept; one that isn't a map written out is left to edit
-  by hand); when none defines any yet, the form asks: this sheet (the top
-  grid's library) or My library. One undoable step, as any library edit.
-  Underneath, it's a setting in a library: the top grid's for the whole sheet (saved with it), My
-  library for every sheet, or a grid's for that grid and the grids inside
-  it, the nearest definition winning, whole, as it does for functions:
+  person, also in a grid's library inside). A mistake is said in the form, checked as the engine would: a name already a unit, a definition in unknown
+  units, a circle. A change or a removal is made in the library that
+  defines the unit, as its `defunit` line. A new unit goes to the
+  nearest library that defines any unit for the active cell; when none
+  does yet, the form asks: this sheet (the top grid's library) or My
+  library. One undoable step, as any library edit.
+  Underneath, each unit is a definition in a library: the top grid's for
+  the whole sheet (saved with it), My library for every sheet, or a
+  grid's for that grid and the grids inside it. A grid's units add to
+  those of the grids around it. Where it defines a name they define too,
+  its own is in force there, and the Library tab says so in both
+  libraries: two units with one name. So `box` may be 30 kg in the grid
+  `stock` and 12 pieces in the top grid. A unit keeps the meaning it had
+  where it's defined: with `crate` defined in the top grid as 4 tray,
+  a crate is 4 of the top grid's trays in `stock` too, whatever tray is
+  there. **A value keeps its unit when another grid reads it**, and
+  reading it is never refused:
+  * Where the reading grid has no unit of that name, it's shown by its
+    name: `5 crate`.
+  * Where that name is another unit, there or in any other grid, it's
+    shown with the grid that
+    defines it: `2 stock!box`, or `2 $!stock!box` in a grid that `stock`
+    isn't inside. Two grids that define a unit alike, in whatever words,
+    have the same one.
+  * You can write it so too: `(with-unit 3 "stock!box")`, `4 stock!box`,
+    or a cell's unit. Write the path as in a formula, to the grid whose
+    library defines the unit. It follows the grid when it's renamed or
+    moved (but not in a library's code). `crate` alone isn't a unit where
+    it isn't defined; the error says what to write. Typing `4 crate`
+    there is refused too, as that text would look just like a quantity
+    (type `'4 crate` if you want the text).
+  * Units of one kind go together: 2 `stock!box` plus 15 kg is 2.5
+    `stock!box`. Two kinds are an error (#UNIT) when one is in another
+    grid's unit, and it names both, `stock!box` and `$!box`.
+  * Copied to another grid, a quantity keeps its meaning, also as text
+    in a formula: `2 box` is pasted as `2 stock!box`. It isn't pasted
+    where that can't be written (in another sheet with its own `box`).
+  * A quantity typed through a link is read where you type it. A plain
+    number is in the unit the link shows. If that isn't the unit of the
+    cell it goes to, type the unit with it.
+  * Text isn't a quantity until it's read. `"2 box"` read from a grid
+    where a box is something else is refused, as it could be either.
+  * A formula whose answer holds another grid's unit of a name (one
+    amount, or in a list, a map or a table) is warned, saying what each
+    box is; not one that writes `stock!box` itself. A lookup of `"1 box"`
+    among `stock!box` amounts compares amounts, so it finds none when
+    the boxes differ, and its `#N/A` says the values are in `stock!box`
+    and to seek `"1 stock!box"`.
+
+  Units are defined like this:
 
   ```clojure
-  (def custom-units {"furlong"   "201.168 m"
-                     "fortnight" "14 d"
-                     "person"    :kind
-                     "crew"      "4 person"
-                     "pace"      {:as "0.75 m" :prefixes "k"}})
+  (defunit furlong "201.168 m")
+  (defunit fortnight "14 d")
+  (defunit person :kind)
+  (defunit crew "4 person")
+  (defunit pace "0.75 m" :prefixes "k")
   ```
 
   A unit is a number in units already known (they can use each other,
-  in any order), or `:kind`: a kind of quantity of its own, which
-  converts to nothing else, so `$/person` works and adding people to
-  dollars is flagged. `:prefixes` lets it take SI prefixes (`2 kpace`).
+  in any order, and those of the grids around), or `:kind`: a kind of
+  quantity of its own, which converts to nothing else, so `$/person`
+  works and adding people to dollars is an error. `:prefixes` lets it
+  take SI prefixes (`2 kpace`). `defunit` lines are read from the
+  library's text, not run, so where they stand in it doesn't matter. A
+  unit's name is apart from functions' names: `(defunit count :kind)`
+  leaves `count` the function it was. A `defunit` written anywhere else
+  (in a cell, the REPL, inside another form) is an error saying so.
   Refused, as the library's error (prefixed "units:"): a name that is
-  already a unit (`m`), that isn't one word or ends in a digit (`2x`), a
+  already a unit (`m`), that isn't one word, has a `!` or ends in a digit (`2x`), a
   definition in unknown units or going round in a circle, a temperature on
-  a scale (`"20 °C"`), and a plain number (`"12"`: make `dozen` a `:kind`
-  of its own, or leave it a number). The good definitions still apply. `5
+  a scale (`"20 °C"`), a plain number (`"12"`: make `dozen` a `:kind`
+  of its own, or leave it a number), and one name defined twice in one
+  library. The good definitions still apply. `5
   apples`, typed with no such unit, says apples isn't a unit here.
 * **Your own units in a library's code.** A function can use them:
   `(defn lap [] (with-unit 2 "furlong"))`, called as `(lap)`. It uses the
   units of the cell calling it, wherever the function is (My library, a
   grid's library), so it follows a change to a unit, and a grid that
   defines the unit its own way gets its own. A definition worked out as
-  the library loads can't, whether `custom-units` is above it, below it or
+  the library loads can't, whether its `defunit` is above it, below it or
   in a library around it: `(def lap (with-unit 2 "furlong"))` stops the
   library there, and the error says to make it a function. That goes for
   `in-unit`, `CONVERT`, `unit-kind` and `"2 furlong"` too. A lazy
@@ -5713,7 +6553,7 @@ units (metres over seconds is m/s), and a kilometre plus 500 metres is
   its kind in the formula (240 km + 1000 m is km, as most unit-aware tools
   do). A cell's own unit (the unit field) shows it in another. For a grid,
   the grids inside it, or (in the top grid's library) the whole sheet,
-  another setting, defined where custom-units are:
+  a setting in a library, defined as a unit is:
 
   ```clojure
   (def preferred-units ["m" "s" "°F"])
@@ -5723,13 +6563,14 @@ units (metres over seconds is m/s), and a kilometre plus 500 metres is
   of a base kind is replaced by the preferred one (km/h becomes m/s with
   `"m"` and `"s"`; `"km/h"` itself in the list wins over that). A
   temperature shows in a preferred scale, and a change of temperature in
-  its Δ (Δ°F), never with the scale's offset; K serves both. It applies
+  its Δ (Δ°F, or ΔK for K), never with the scale's offset. It applies
   when shown, so it recomputes nothing, and the Inspector says "worked
   out as km · shown in m (preferred-units)". Numbers typed with a unit
-  show as typed, and a cell's own unit or a rule's always wins.
+  show as typed, and a cell's own unit or a rule's always wins. Amounts
+  in a list or a map show in the preferred unit too (`[2100 m 2]`);
+  `TEXT`'s answer keeps the amount's own unit, as it's a value.
 * **Copying and pasting** carry units: a typed `240 km` is its source,
-  and Paste values writes a number in the unit it shows (`240 km`, `$40`),
-  never the base number it holds. The last copy is also kept in the
+  and Paste values writes the value with its unit (`240 km`, `$40`). The last copy is also kept in the
   browser's storage, so another tab (another sheet) pastes it as cells —
   a grid with its formats, rules and library, formulas, units — and not
   only as text, when the system clipboard still holds what that copy put
@@ -5765,13 +6606,14 @@ never change a value or stop a formula.
     with Excel's, RecDep's or a library's function is an error instead
     (§3, *Argument counts*).
   * **An Excel function where a value goes.** In a Clojure formula,
-    `TRUE` and `FALSE` are Excel's functions, not the values, so
-    `(COUNTIF B2:B9 FALSE)` compares with a function and counts nothing,
-    silently. One of Excel's functions of no arguments (`TRUE`, `FALSE`,
-    `TODAY`, `NOW`, `NA`, `RAND`; `PI` is a number) named outside a call
-    is marked, unless the sheet defines the name itself:
-    write `false`, or `(TODAY)`. Excel's notation, `=COUNTIF(B2:B9,
-    FALSE)`, translates them.
+    `TODAY` without its brackets is Excel's function, not today, so
+    `(COUNTIF B2:B9 TODAY)` compares with a function and counts nothing,
+    silently. One of Excel's functions of no arguments (`TODAY`, `NOW`,
+    `NA`, `RAND`; `PI` is a number) named outside a call is marked,
+    unless the sheet defines the name itself: write `(TODAY)`. `TRUE`
+    and `FALSE` where a value goes are true and false, so `(IF TRUE 1
+    "")` is 1 and `(COUNTIF B2:B9 FALSE)` counts the FALSEs. Excel's
+    notation, `=COUNTIF(B2:B9, FALSE)`, translates them.
   * **Unlike its neighbours.** The cells on both sides of it, along a
     column or a row, hold copies of one formula, and it holds another
     formula, or a number (typed over one?). Copies are recognised by
@@ -5790,6 +6632,17 @@ never change a value or stop a formula.
     text. Not `"007"` (a code, kept as text on purpose), `"+1"` or `"12%"`
     (a button's label, a format code), nor a headed grid's headers, which
     are names.
+  * **A compiled function that's out of date** (§58): a formula uses a
+    function compiled from cells that have changed since, so its answers
+    are the old sheet's. It says what changed, and **Compile again**
+    beside it brings the function up to date.
+  * **A compiled function that may give wrong numbers** (§58): one
+    compiled before 30 November 2026, with no record of the cells it
+    came from to check it by. It's marked wherever it's used: in a
+    formula, a renderer or a rule, itself or through another library
+    function. Compile it again, as it says, and the mark goes; or, when
+    you know it's right, **Ignore** it. Functions you wrote yourself are
+    never marked.
   * **A rule that reads one of its own cells.** In Excel, a conditional
     format of B3:B9 written `=B3>5` tests each cell. Here `B3` is B3
     from every cell, so `(> B3 5)` colours them all or none. Write `%`
@@ -5799,6 +6652,11 @@ never change a value or stop a formula.
     `$B$3:u0`), and one row or column of several (write `$B3:$D3` or
     `B$3:B$9`). The mark is on the rule's first cell, and the Rules tab
     says it under the rule.
+  * **A step looking values up in a column that isn't there.** A step
+    saying a column holds another's values (§43: `{:op :type :column
+    :symbol :to :one-of :of "symbols"}`) names that column as text; a
+    name that's nothing here leaves the values no links, without an
+    error. A rename of the column, or of the table it's in, is followed.
   * **A calendar rule worth a second look** (§51): a broad rule raising a
     resource above its own earlier rule, or a share typed as a count.
 * **Clarity.**
@@ -5868,8 +6726,8 @@ never change a value or stop a formula.
   * **A template hiding another of its name** (§35). A template a grid
     keeps in its margin, of the same name as one around it: its grid
     and the grids inside use it, and changes to the one around don't
-    reach them. The mark is on the parameter's chip in the strip, and the
-    ◤ link opens the template, whose bar says the same. *Use $'s* (beside
+    reach them. The mark is on the template in the Library tab's
+    Templates, and the ◤ link opens the template, whose bar says the same. *Use $'s* (beside
     it) drops it; *Keep this one* keeps it on purpose, unflagged. A copy
     kept on purpose (*Keep a copy here*, or a version Insert kept) isn't
     flagged.
@@ -5970,6 +6828,11 @@ them.
   the sheet binds the live table to it. A quantity or a date is given as
   text, `{:on_hand "18 L"}`, `{:as_of "2026-11-17"}`: read as the
   quantity or the date it is where it meets a unit or a date.
+* **A cell of a grid inside it** is given by its path, as a formula
+  there reads it: `(assert-case .. {:settings!rate 3} {:total 30})` tests
+  a sheet with another rate in its settings block, and `(call ..
+  {:settings!rate 4} :total)` asks what the total would be. Renaming the
+  cell, or the block, renames it there.
 * **Test cases**. `(assert-case .. {:rate 0} {:total 1000}
   "no interest")`, in a grid's tests grid, calls the grid with those
   inputs as `call` does, and passes when each expected value is what it
@@ -6035,10 +6898,8 @@ them.
     :total) 1000)` calls it with other inputs, and `(assert= ..!total
     1102.5)` reads a cell of it as it is.
   * **Making one:** the Tests tab's **+ Tests grid** (for the grid the
-    active cell is in), or **+ tests grid** in the grid's ⚙ Parameters
-    strip, makes one and opens it. Once made, the tab's *Open _tests*
-    and the strip's **✓ tests grid** chip open it, and × removes it,
-    asked first.
+    active cell is in) makes one and opens it. Once made, the tab's
+    *Open _tests* opens it, and *Remove* removes it, asked first.
   * **Tests anywhere else are flagged** (§26), with *Move it there*.
   * **By path** a test is `loan!B2!_tests!A1`, and a note can link to it
     (`[[$!loan!B2!_tests!A1|its tests]]`); typed into the name box, the
@@ -6071,6 +6932,39 @@ them.
   test case “as it is” (payment: got 377.42, expected 1) fails*).
   **Find** reads a result as `#PASS` or `#FAIL` and why, so `#FAIL`
   finds the failing cells.
+* **What the tests cover.** Under its counts, the Tests tab says how
+  many of the sheet's formulas the tests depend on, directly or through
+  other cells: *Tests cover 33 of 43 formulas. Next not covered: slip
+  (B7)*. Click the name to go to it; the line then names the next
+  (Shift-click goes to the one before). With a grid in view, it says the
+  same of that grid. The Map (§24) draws it, with *Coverage*.
+  * **Formulas are counted, not cells.** A formula copied down a column
+    or across a row counts once, and so does a table's column. It's
+    covered when a test depends on any of its copies. A named cell is a
+    formula of its own. Not counted: values, links (`=total`), tests
+    and tests grids, and formulas that read nothing (a date written
+    `(DATE 2026 3 1)`).
+  * **A failing test covers; one in error doesn't,** since it checks
+    nothing until it runs.
+  * **A case covers what its expected values are worked out from.** A
+    formula it gives a value to isn't worked out, so isn't covered.
+    Inputs bound from outside take their defaults in a case, so what
+    they're bound to isn't covered either.
+  * **Reading a whole grid covers what's named from it.** `(:total ..)`
+    covers `total`, and `(count ..)` covers nothing: it would give the
+    same whatever the formulas gave. A table given whole to `SUM` or
+    compared with `=` has every column covered.
+  * **A compiled function's tests cover the function,** not the cells
+    it was compiled from (§58).
+  * **Covered doesn't mean checked well.** A test that a total is above
+    0 covers everything the total is worked out from, and notices few
+    mistakes there. Not covered is the firmer answer: no test depends on
+    that formula. Now and then one does, in a way that can't be
+    followed, such as a column read by its position rather than by name.
+  * **Live formulas** (asking the web or a database, or reading the
+    clock or chance) are counted, and marked *live* where they're
+    listed. A test shouldn't read them. If such a formula also works
+    something out, move that part to a cell of its own and test that.
 * Paste values turns a result into the formula that makes it, with the
   values it had (`(assert= 990 1000)`): still a test, frozen.
 * Formula checks (§26) don't flag a test's expected values as numbers to
@@ -6266,12 +7160,16 @@ closing   (+ opening interest)                             ; …which reads inte
   as Excel does). It stops after a round in which no cell changed by more
   than `:max-change` (0.001), or after `:max-iterations` rounds (100, at
   most 32767), whichever comes first. Numbers change by their
-  difference; any other value counts as changed unless it's equal to the
-  one before.
+  difference, and amounts of one kind by theirs, in the newer one's unit;
+  any other value counts as changed unless it's equal to the one before
+  (so a value that gained or lost its unit has changed).
 * **Starting values.** The first round starts from the values the cells
   already had, so an edit upstream of a settled cycle usually settles in
   a few rounds. After loading, a rebuild or a library edit, they start
-  empty. A cell whose value was an error (the `#CYCLE` from before
+  empty. A cycle that can't start from nothing (one dividing by its own
+  cells gets 0 divided by 0) starts again from the values its cells had
+  before: when a file is opened, the values it was saved with, as Excel
+  goes on from a workbook's. A cell whose value was an error (the `#CYCLE` from before
   iterating was allowed, Excel's `#NUM!` from a run that diverged) starts
   empty too, so a cycle can recover once the cause is fixed.
 * **Not settling isn't an error.** As in Excel, a cycle that hits the cap
@@ -6328,12 +7226,89 @@ Inspector. The Inspector can run it again with the value of every
 part recorded (each sub-expression, each `let` binding, each reference)
 and draw them as a tree, the part that failed marked.
 
-* Select a formula and click **Step through** on the Inspector's Trace
-  row. Each part of the formula is a line, `(* B1 2) → 6`, its parts
-  beneath it; a `let` binding is labelled with its name, `avg = (/ sum
+### Why is this number
+
+Click **Step through** on the Inspector's Trace row, and it starts with
+why the cell is what it is: its formula, with the name and value of each
+cell it reads in it. A cell of the sample would read:
+
+```
+gross_total (B5) 16.2 GBP = net_total 13.5 GBP*(1+vat_rate 20%)
+  typed in: vat_rate (B2) 20%
+  ▸ net_total (B4) 13.5 GBP
+```
+
+Click ▸ and the cell explains itself the same way, and so on down to the
+values typed in. A click on a name goes to its cell. Tab reaches each ▸,
+and Enter or Space opens and closes it.
+
+* **The line is the formula** as the formula bar shows it, in Excel's
+  notation or Clojure, with the values the cells show. A cell with no
+  name is called by the heading or the label beside it, with its address
+  (`Fee (B3) 5 GBP`). A value shown rounded has the whole number in its
+  tooltip.
+* **It's short.** It opens by itself only what can't be read alone:
+  * a link, so a facade's cell goes straight to the model's
+  * the formula that made a cell's table
+  * an unnamed cell beside the formula
+  * the way to an error
+
+  It stops at everything else, such as a named cell, another grid, a
+  range, or a block's call, each a click away.
+* **A range** of up to four cells shows their values, and a longer one
+  how many there are (*2,500 values*). Opened, it says whether its cells
+  have one formula copied, or which formula made them, and lists them
+  ten at a time. A table says its rows and its first columns.
+* **What didn't run** (the branch an `IF` didn't take) is struck
+  through, has no value, and is named under the line. A part that
+  failed, where `IFERROR` or `try` caught it, is named too.
+* **A lookup** says which row matched, with the cells there: `XLOOKUP`,
+  `VLOOKUP`, `XMATCH`, `MATCH`, `MINIFS`, `MAXIFS`. `SUMIFS`, `COUNTIFS`
+  and their like say how many rows matched.
+* **A block called** says what it was given. Opened, it shows its
+  formula worked out with *those* inputs, not the block's own. Its names
+  are links to the block's cells, which show their own values. A number
+  whose unit isn't known there says so.
+* **A function compiled from cells** is explained by those cells, worked
+  out with what the call gave it. If they've changed since it was
+  compiled, it says what changed instead, and to compile it again. One
+  whose cells the sheet doesn't record says so.
+* **A value worked out again** to explain it can differ from the cell's,
+  as one using `RAND` does. Where it does, that's said.
+* **Steps** are listed. Open one for the table after it: how many rows,
+  and the first three. A cell of a table that steps make says which step
+  makes its column.
+* **A library function's call** opens on the function's parts, with
+  their values.
+* **What's asked of a database or the web** is named, never a key, and
+  an older answer says it is one.
+* **An error** is explained the same way. It's opened down to the cell
+  where it starts, with what failed there and what it may have meant.
+* **`simulate`, `what-if`, `goal-seek`, `optimize` and
+  `compare-scenarios`** work things out many times over, so one line
+  can't show it: it says what they do, and that the values are the
+  sheet's.
+* **A value still to be worked out** (or left for F9, with manual
+  calculation) says so, as does a line that reads one, which may not add
+  up. A cell read again further down a cycle says *(above)*.
+
+A cell with no formula of its own has the Trace row too when a formula
+made or spilled its value: **Explain** there.
+
+The line needs nothing worked out. To say which parts ran, what a block
+or a lookup was given, or where an error was made, the formula is run
+again. When that takes long, the line comes first, with *Working out
+which parts ran…* under it. Running it this way is slower, so if it runs
+out of time, that's said, and which parts ran isn't.
+
+### The formula's parts
+
+* Under that is the formula, part by part. Each part is a line,
+  `(* B1 2) → 6`, its parts beneath it; a `let` binding is labelled with its name, `avg = (/ sum
   n) → 12.33`; a `for` binding with what it runs over, `x in [1 2 3]`.
   References are links to their cells. Parts that didn't run (the branch
-  an `if` or `IF` didn't take) say *not evaluated*.
+  an `if` or `IF` didn't take) say *not evaluated*, and one whose
+  failure the formula caught says so.
 * **The part that failed** is marked ✗ with the error, and the parts
   around it are opened and shaded, so the way to it shows: `(nth items
   5)` inside a `let` inside a `+`. For `#TIME` it is the part that was
@@ -6353,10 +7328,11 @@ and draw them as a tree, the part that failed marked.
   from cell to cell) steps through that one.
 * **The formula bar** marks the part under the mouse in the tree, and,
   while Trace is open, underlines the part that failed.
-* A cell showing `#TIME` isn't run again by just selecting it: Trace
-  says it would take up to the time limit and runs it on **Run it**.
-* Values are as the formula sees them: numbers in base units (§25),
-  distributions at their means (§29). A formula using `NOW`, `RAND` or
+* A cell that took over half a second, or shows `#TIME`, isn't run again
+  by just selecting it: Trace says how long it took, or would take, and
+  steps through it on **Run it**. Why it's what it is shows all the same.
+* Values are as the formula sees them: quantities with their units
+  (§25), distributions at their means (§29). A formula using `NOW`, `RAND` or
   `tick` (§28) gives new values each run, so the steps may differ from
   the cell; Trace says so. So does a cell in a cycle worked out by
   iterating (§30): stepping it is one more round from the values the
@@ -6454,13 +7430,52 @@ never formulas.
   spills a table of each scenario's profit and npv. It follows the model
   and the scenarios, like any formula. A broken input makes it an error
   that says which.
+* **A scenario switch** is a cell in the sheet that says which scenario
+  is shown and lets you choose another. Type `(scenario-shown)` into a
+  cell. It becomes a drop-down of the scenarios (for buttons, give it
+  the renderer `radio`). Choosing one types its values into the inputs,
+  one undo step, as *Show* does. So does typing its name into the cell;
+  a name that isn't a scenario's is refused, with the names there are.
+  To replace the switch, type a formula over it or clear it.
+  * The cell's value is the scenario's name, so formulas can read it:
+    `(if (= shown "low") …)` when the switch is named `shown`. It's
+    always worked out from the inputs, so it agrees with the tab's ●
+    after you type over an input, undo, or rename, change, add or
+    remove a scenario. The list of scenarios follows too.
+  * When the inputs match no scenario (you typed over one), the cell is
+    blank and the drop-down says *none (an input was changed)*. When
+    they match several, it says the first in the tab. If you choose a
+    later one with the same values, the status bar says why the first
+    is still named. With no scenarios, or a broken input (⚠ in the
+    tab), it's an error that says what to fix.
+  * On a facade (§54), link to the switch (`$!plan!shown`) or put one
+    there. It takes a choice without being left open. *Keep … for
+    showing only* makes it just say which one is shown.
+  * Choosing in a cell counts as typing every value the scenario gives.
+    So with the lock 🔒 closed, the switch and every input must take
+    typing. (For a link, that includes the switch it links to.) If any
+    is protected, nothing is written, and a message names the protected
+    cells and how to open them. In a protected grid, or on a facade, a
+    switch takes a choice and nothing else until you open the lock. The
+    tab's *Show* isn't stopped by protection.
+  * Write `(scenario-shown)` in the cell's own formula, not in a
+    library function, a rule or a renderer: those can read the cell. It
+    isn't allowed inside a self-contained block (§6). Put the switch
+    outside the block and bind an input to it.
+  * With calculation set to manual, the switch, and any link to it,
+    follows at once when you choose a scenario or type over an input,
+    as the tab's ● does. Everything else waits for F9.
+  * `(compare-scenarios [shown profit])` gives each row its own
+    scenario's name.
 * **From the command line** (§59), scenarios are the description's
   `:scenarios`, changed by `apply` and checked as this tab checks them,
-  in the same words.
+  in the same words. `type sheet.redn shown low` chooses a scenario in
+  its switch, and `show` and `eval` say which one is shown.
 * **Files.** Scenarios are saved with the sheet. Save grid leaves them
   behind (they're about the sheet the grid is in), and so does Insert:
   an inserted sheet's scenarios are dropped, and Insert says so.
-* The tour's Scenarios section has three, over a small profit model.
+* The tour's Scenarios section has three, over a small profit model,
+  and a switch.
 
 ## 33. Comments
 
@@ -6499,8 +7514,12 @@ three.
   with the cell's contents, formats and name. Comments are saved with the sheet, and with a
   grid saved on its own.
 
-Not supported: replies or threads, who wrote it and when, formatted text, and
-reading the comments of an Excel file.
+An Excel workbook's comments come in as comments (§17): its notes, and
+its threaded comments with their replies, one to a line. Excel's line
+naming who wrote a note is left out.
+
+Not supported: replies or threads of their own, who wrote it and when,
+and formatted text.
 
 ## 34. Data from database files
 
@@ -6586,7 +7605,9 @@ this way.
     what's wrong, and filters take it out: *Remove rows where qty is one
     of n/a*, *Remove rows where customer is blank*.
   * Its details judge each value as Insert reads a CSV's fields: whole
-    numbers, numbers, dates, text. A column of numbers gets its spread,
+    numbers, numbers, dates, text. A number that would change as one
+    (`007`, `+447700900123`) is text, and so is a column of such IDs, all
+    of it, as promoting it gives: no mean or histogram for codes. A column of numbers gets its spread,
     histogram and outliers, and its rogue values (`n/a`, `$12.50`)
     listed; a column of dates, the ones that aren't (`31/02/2025`).
   * Filters and sorts take the values as they read: `qty > 40` compares
@@ -6594,8 +7615,9 @@ this way.
     numbers), and its texts after them. A worked-out column needs the
     text made a number: `try_cast(qty as double) * try_cast(price as
     double)` (`qty * price` is refused: they're text).
-  * Promoted, each field becomes a cell as Insert would make it: numbers,
-    dates, true/false, text.
+  * Promoted, each field becomes a cell as Insert would make it (§6):
+    numbers, dates, true/false, text, an ID such as `007` kept as it's
+    written.
   * Row 1 is taken as the column names when it looks like them, and the
     separator (comma, tab, semicolon…) is guessed; under the file's name,
     *Row 1: column names / data* and *Separator* say otherwise when the
@@ -6762,11 +7784,11 @@ this way.
 * **Shaping it with steps.** Above the grid, the table and its steps are
   chips: `orders ▸ qty > 40 ▸ Columns: 4 ▸ Sort: price ↓`. Click a chip to
   see the data after that step; ✎ (or a double-click) edits it, × removes
-  it. *+ Filter*, *+ Columns* and *+ Step ▾* (the other kinds) add a step
-  after the one shown, as does a column's menu: click a column's name in
+  it. *+ Step ▾* lists every kind of step and adds the one chosen after
+  the one shown, as does a column's menu: click a column's name in
   the grid (*region ▾*) to sort by it, filter by its values, remove
   duplicates by it, group by it, rename or hide it.
-  * **Filter**: *Keep* (or *Remove*) rows where a column passes a test
+  * **Filter rows**: *Keep* (or *Remove*) rows where a column passes a test
     (= isn't < ≤ > ≥ between contains, starts with, ends with, is blank,
     isn't blank) against a value, or *is one of* the values you tick in a
     list of the column's values with their counts, the commonest first
@@ -6842,7 +7864,7 @@ this way.
     order. Refresh reads the appended file again too. To append a CSV to
     a SQLite table, promote the table, then *Open in Data* on its grid,
     and append to that.
-  * **Columns**: tick the columns to keep (*all*, *none*), put them in
+  * **Choose, order and rename columns**: tick the columns to keep (*all*, *none*), put them in
     order (drag a column by its grip ⠿ or its name to where it goes, in
     one move; or ↑ ↓) and give any a new name; or type the names in a line,
     *Names, in order*: `id, customer, qty` (commas, or tabs: a row pasted
@@ -6967,9 +7989,24 @@ this way.
   The file starts with a byte-order mark, so Excel reads its accents
   right (RecDep's Insert and the Data tab skip it). A sheet's grid can be
   saved the same way: *Export CSV…* on the grid bar saves the grid shown,
-  the values its cells show (not their formulas), numbers in full
-  (1234.5, not $1,234.50), dates as they show, without the empty rows and
-  columns at its end.
+  the values its cells show (not their formulas), without the empty rows
+  and columns at its end. Its menu has two ways:
+  * **As shown:** each number as its cell shows it, in the unit shown but
+    without it, to the places its format shows, with no currency symbol
+    or thousands separator: 2.4567 km under `0.00` is `2.46`, `$1,234.50`
+    is `1234.50`, `12.5%` stays `12.5%`; dates as they show.
+  * **Numbers in full:** each number in full, in the unit its cell shows,
+    that unit in its column's heading (`Distance (km)`) when the grid has
+    headers (else the note after saving says each column's unit); a
+    percentage as its fraction (`0.125`), dates as `2026-11-07`. For
+    correcting many numbers by way of another program: Insert the file
+    back and give each column its unit (the heading `Distance (km)` makes
+    the column `distance_km`; rename it to keep formulas reading it).
+
+  Either way, a column whose numbers are shown in more than one unit (kg
+  and g) is warned of as it's saved: give it one unit first. A CSV file
+  has no units, so none are guessed when one is inserted: its numbers
+  come in plain, and you give each column its unit.
 * **Promoting it into the sheet.** Select a cell in the sheet, then
   *Promote ▸ B2*: the data as shown (after the step shown) becomes a grid
   in that cell, row 1 its headers (*Row 1 is headers*, so a formula reads
@@ -7051,9 +8088,8 @@ A template is a grid you use as a function: `(call colstats {:data A3:A7}
 functions are: kept somewhere, used by name from anywhere below, carried
 along when a grid is saved, and kept once where they're the same.
 
-* **Where a template lives.** A grid held in a grid's margin (⚙
-  Parameters, the strip shows it as `▦ template`) is a template of that
-  grid. Every formula in that grid, and in every grid inside it, uses it
+* **Where a template lives.** A grid held in a grid's margin (the
+  Library tab lists it under *Templates*) is a template of that grid. Every formula in that grid, and in every grid inside it, uses it
   by its name, bare: `(instance colstats …)` two grids down means the
   `colstats` in `$`'s margin. The nearest one of a name wins, as a
   grid's library definition wins over its surroundings'. Only templates
@@ -7115,7 +8151,7 @@ along when a grid is saved, and kept once where they're the same.
   others when they're opened), and their formulas keep the name they use.
 * **Put on the shelf** says *on the shelf already, the same* when it is,
   rather than asking to replace it.
-* **×** on a `▦ template` in the strip removes it, its grid too, and
+* **×** on a template in the Library tab's *Templates* removes it, its grid too, and
   says what its uses mean now: the one of its name around it, or
   nothing (`#NAME`), and, when your shelf has one of the name, that
   Enter on a formula naming it takes the shelf's in.
@@ -7124,9 +8160,9 @@ along when a grid is saved, and kept once where they're the same.
 
 ### Starting one, publishing it, and what an edit reaches
 
-* **Start in the margin: *+ template*** (⚙ Parameters, beside the field
-  for adding one) asks for a name and opens an empty grid, a template of
-  the grid in view. Develop it there; instances you place show its
+* **Start in the margin: *+ Add template*** (the Library tab, under
+  *Templates*) asks for a name and opens an empty grid, a template of
+  the grid the library is. Develop it there; instances you place show its
   results on the sheet meanwhile, and their ⧉ link brings you back.
 * **Or make a grid one later: *Make template…*** (right-click a grid, or
   a cell in it). The grid moves into the margin of the grid it's in,
@@ -7138,7 +8174,7 @@ along when a grid is saved, and kept once where they're the same.
   first, as are references out of it by a move from its cell, to go on
   or not.
 * **Publishing moves it.** *Put on the shelf* (the menu, or the button
-  beside a template in the strip and *Borrows*) on a template: in `$`,
+  beside a template in the Library tab's *Templates*) on a template: in `$`,
   it becomes the sheet's copy, following the shelf; in a grid inside, it
   leaves that grid, and its name there means the sheet's copy — one
   copy, not two (one undo step, with the shelf's change it makes here).
@@ -7191,7 +8227,8 @@ these grids.
   facade with Advanced off.
 * **The tabs.** Every grid in a cell of `$` that's drawn
   as a link (the ▦ button, `grid-link`, which a grid has unless it's
-  given another renderer), in reading order. Each is labelled by its
+  given another renderer), in reading order, then those kept in `$`'s
+  margin, out of the way (§6), each new one last. Each is labelled by its
   name, or by its address when it has none. A grid drawn in place
   (`(grid-view)`, like the tour's dashboard in C3) is part of the `$`
   page and has no tab; give it `grid-link` and it gets one. **A grid
@@ -7225,7 +8262,8 @@ these grids.
   Inspector does: formulas that used the old name are rewritten (§6),
   and a name that can't be used is refused, saying why.
 * **Right-click a tab** (or Home, for `$`'s *New sheet*) for *Rename*, *Select its cell in $* (to give it
-  a renderer, move it or comment it), *New sheet* and *Delete sheet…*.
+  a renderer, move it or comment it), *Keep in the margin, out of its
+  cell* (§6), *New sheet* and *Delete sheet…*.
   Deleting removes the grid with everything in it, and its name. You're
   asked first. Formulas reaching into it show `#NAME` when they use its
   name (`Sheet1!A1`) and `#REF` when they use its address (`B30!A1`).
@@ -7233,7 +8271,8 @@ these grids.
 
 **Limits.** Only the grids of `$` have tabs. Tabs can't be dragged to
 reorder them: their order is their cells' order, so move a cell (cut and
-paste) to move its tab. Where you were in each tab is forgotten on
+paste) to move its tab. Those kept in the margin stay in the order they
+went there. Where you were in each tab is forgotten on
 reload.
 
 ## 37. The REPL: writing a library's functions
@@ -7409,7 +8448,11 @@ menu for the sheet itself.
   `:<=`, `:>=`, `:=`, `value` a number or another cell; `[0 :<= :share
   :<= 1]` is two, and one constraint may be given alone. Cells are names
   or addresses in the grid, as for `call`. A constraint between an input
-  and a number is a bound on that input.
+  and a number is a bound on that input. Against a cell with a unit, a
+  goal or a constraint's number has one too, as text:
+  `[:hours :<= "40 h"]`, or `"2400 min"`, the same; a bare `40` there is
+  refused. Against a date it's a date: `[:end :<= "2026-12-11"]`. Two cells in different units of one kind are compared as
+  amounts.
 * **The result** is a map of the inputs' values, keyed as you gave them,
   so it is an override map: `(call Plan (optimize …) :profit)` is the
   profit it makes, `(instance Plan (optimize …))` draws it, `(:chairs
@@ -7436,12 +8479,20 @@ menu for the sheet itself.
   formula depends on); *Subject to* one constraint per line, as a
   formula in that cell would write the references: `B2:B4 >= 0`, `B9 <=
   100`, `0 <= share <= 1`, `B5 = C5` (a range against a number or a cell
-  is each of its cells; `<` and `>` mean ≤ and ≥). Solve shows what it
+  is each of its cells; `<` and `>` mean ≤ and ≥). A target, and a
+  number in a constraint, is given in a unit when the cell it's set
+  against has one, as for goal seek: `B9 <= 100 km`, or `100000 m`.
+  Against a date it's a date: `C3 <= 2026-12-11`. A cell holding a date
+  can be changed too, and is given a date, to the nearest second.
+  Two cells compared in different units of one kind are compared as
+  amounts: `A4 <= C5` holds for 6 km and 12000 m. Solve shows what it
   found beside what the cells hold now, and each constraint as those
-  values make it (✓ or ✗); *Keep these values* types them in, one undo
-  step. Refusals are said in the dialog: a cell to change that holds a
+  values make it (✓ or ✗), each value in its cell's unit; *Keep these
+  values* types them in, one undo step. Refusals are said in the dialog: a cell to change that holds a
   formula or a grid, an output that doesn't depend on them, a constraint
-  that can't hold, whole-number constraints. What you asked is
+  that can't hold, whole-number constraints, a target or a constraint's
+  number of another kind than its cell, or with no unit against a cell
+  that has one. What you asked is
   remembered for that cell until the page is reloaded; to keep a model,
   write it as `optimize`.
 
@@ -7610,18 +8661,29 @@ of every kind, three to a band.
   numbers a histogram and a box. Numbers whose cells have a number format
   (`$#,##0`) are offered in it, on the axis, the labels and the hover;
   a column in a date format is drawn as dates. Numbers with a unit
-  (§25) are offered in it, `{:up {:in "km"}}`, and drawn in it, the unit
-  in the axis's title; a chart in a cell given a unit of its own (mi)
-  shows them in that.
+  (§25) are drawn as the chart's cell shows them, the unit in the
+  axis's title: give the chart's cell the unit mi and kilometres are
+  drawn in miles. Without one, amounts are drawn in their own (the first
+  one's), never in metres for kilometres, and two kinds up an axis (km
+  and h) say so in place of the chart: draw them in two charts. A column
+  holding several kinds (each row's amount in its own currency) says so
+  too, if the chart draws it; one it doesn't name is no bar to it.
 * **Changing it.** Click the chart, then the Renderer field (◇ under
   the formula). Its refine panel has, at the top:
-  * *Kind*: columns, line, area, points, pie, donut; *More kinds*:
-    histogram, Pareto, box and whisker, waterfall, funnel, stock, radar,
-    heatmap, treemap, sunburst, map; each drawn with your data (hover
-    one to see it in the cell). The columns are kept where they fit. A kind the data
-    doesn't suit says what it needs, in the tile and the cell: a stock
-    chart without price columns, or with a high below a low (which row);
-    a column the data hasn't (and the ones it has).
+  * *Kind*: columns, line, area, points, pie, donut; *More kinds*: the
+    others your data suits (histogram, Pareto, box and whisker,
+    waterfall, funnel, stock, radar, heatmap, treemap, sunburst, map);
+    each drawn with your data (hover one to see it in the cell).
+    *Other kinds* names the rest, which it doesn't suit: a Pareto needs
+    four or more categories, a histogram twenty numbers that aren't a
+    series over dates, a map country names. Your chart's columns are
+    kept: a share's price history as a stock chart turns into a line of
+    its dates and close, not of its symbol (the same on every row: a
+    column of one value is never the categories), and several shares'
+    into a line a share. A kind you pick that the data can't draw says
+    what it needs, in the tile and the cell: a stock chart without
+    price columns, or with a high below a low (which row); a column the
+    data hasn't (and the ones it has).
   * *Variant*: side by side, stacked, 100%; *Horizontal* turns columns
     into bars (a combination too: its second axis goes to the top).
   * The columns read (*Across*, *Up*: one, or each a series), *Summary*,
@@ -7639,8 +8701,7 @@ of every kind, three to a band.
       scale*, *Values in reverse order*, *Display units* (thousands,
       millions, billions), *Number format*, *Gridlines*, where the labels
       go (beside the axis, the other side, none), *Label angle*, *Start
-      at zero*, *Up in unit* (km, mi, $ …: the numbers shown in it;
-      empty, the cell's), *Across in unit* for numbers across, *Order*
+      at zero*, *Order*
       (the rows', largest first, a to z), *Dates across* and their unit
       (days to years; columns side by side over dates are a band a day,
       month or year as the dates are spaced, unless you choose).
@@ -7681,7 +8742,6 @@ of every kind, three to a band.
   (chart :line :day :close {:across {:dates true :unit :month} :up {:format "$#,##0"}})
   (chart :point :x :y {:trend {:poly 2 :forward 5 :equation true :r2 true}})
   (chart :bar :month :sales {:trend {:poly 2 :forward 2}})  ; over names too
-  (chart :bar :day :run {:up {:in "mi"}})            ; numbers in a unit
   (chart :bar :week :days {:color :resource :reference {:column :capacity :label "Working days" :over true}})
   (chart :line :day :load {:reference 80})           ; a threshold
   (chart :histogram :qty {:bins {:count 10}})        ; one field, then options
@@ -7766,7 +8826,10 @@ rolling forecast's window.
   (0), then each step. Click a step and two things happen: the sheet
   shows the table after that step in the cell's place (step 0: before
   any step), over the cells around it, outlined, under a line saying
-  which; and the step's form opens below it in the list. Click it again
+  which; and the step's form opens below it in the list. Under 0 is where
+  the table comes from instead: the cell, the formula, or the database's
+  table. A filter on a cell has what the cell holds now after it
+  (*market = market* London). Click it again
   (or *show all*) for the whole table, the form closed; select another
   cell and the same. Only the drawing changes: the cell's value, and
   whatever reads it, stay as they are. In the form, besides its own
@@ -7789,11 +8852,32 @@ rolling forecast's window.
   formula rather than written as a map: under any of these, a click
   says why there's no form, with **▴ Earlier**, **▾ Later** and **×
   Take out** all the same.
+* **The database's steps and the sheet's.** A query's steps are worked
+  out by the database, and steps can be written over them for the sheet
+  to work out: `(steps (query "orders" [step …]) [step …])`. They're one
+  list, numbered through, with a line across it where the rows come into
+  the sheet: *Above: worked out in the database. 183 rows come into the
+  sheet here.* Which side a step is on matters for a filter, above all:
+  above the line it keeps rows out of the sheet, so a table of any size
+  can be read; below it, every row comes in first.
+  * *+ Step* after a step above the line adds one for the database, with
+    the steps a database has; after one below it, one for the sheet.
+    Click the line itself, and it adds the sheet's first.
+  * **▴ Earlier** on the first step below the line moves it above, and
+    **▾ Later** on the last above it moves it below; its number stays. A
+    step only one of them can work out stays, and says why: a worked-out
+    column's formula, an own value, a join or a list a column's values
+    are of is the sheet's; a SQL step, the database's. A filter on text
+    can keep other rows there, as a database tells capitals apart and
+    the sheet doesn't, and a sort can put blanks at the other end: the
+    list says so when you move one.
 * **Steps inside a formula.** The steps needn't be the whole formula:
   `(record-view (query "orders" [step …]))`, `(:total (first (query
   "order_summary" [step …])))`, `(IFERROR (count (steps orders [step
   …])) "none")` or a `let` around them all have the same *Steps* list.
-  Clicking a step shows the table after it in the cell's place, worked
+  Clicking a step shows the table after it in the cell's place (over
+  the grid, when the cell's own grid is the one open; a block's input's,
+  under that input in ⚙ Inputs, which opens for it), worked
   out where the steps sit (with the `let`'s names; inside a `for`, the
   last time round, which the line above the table says), whatever the
   cell itself shows: a form, a number, the text IFERROR gives. A step
@@ -7807,9 +8891,10 @@ rolling forecast's window.
   Own values are typed only into a steps formula's own table, so they
   stay with steps that are the whole formula.
 * **What a step reads.** Above an open step's form, a line names the
-  cells and ranges the step reads, each a link to it: the Schedule step
-  *Reads settings!level, settings!calendar*, a cost worked out from a
-  rate table *Reads resources!resource, resources!rate*. A step reading
+  cells and ranges the step reads, each a link to it, with what a cell
+  of one value or a short list holds now: a filter *Reads symbols:
+  VOD.L, ULVR.L*, a cost worked out from a rate table *Reads
+  resources!resource; resources!rate*. A step reading
   no cell has none; the columns it picks are those of the table coming
   in, which the step above it shows.
 * **Which row a worked-out column refused.** A formula of the row that
@@ -7854,6 +8939,17 @@ rolling forecast's window.
   `=(EDATE as_of -6)`), and with the field focused, clicking or
   dragging over cells writes one (`=D1`): the table then follows the
   cell.
+* **A block's inputs.** Select a block's cell (or an instance of one)
+  and *Steps* names each input given a table, with how many steps it
+  has: *trade_log (1 step) · quotes (no steps) · rates (no steps)*.
+  Click one to list it: 0 is the table as it comes in, and **+ Step…**
+  adds the first step, writing the steps into what the input is given
+  (`exchange_rate!rates` becomes `(steps exchange_rate!rates […])`).
+  The steps change the table on its way in to that input; the table
+  itself, and the block's other inputs, stay as they are. You can also
+  type it in the input's field, `(steps exchange_rate!rates [])`. A
+  formula whose call can't take the arguments it has, `(steps)`, isn't
+  given: the input keeps what it had, and why is said.
 * **A worked-out column** (+ Step → *A worked-out column*): a name and a
   formula of the row, its columns by name, `(* qty price)`, `(str
   region " " month)`; written as `(fn [{:keys [qty price]}] (* qty
@@ -8052,6 +9148,25 @@ rolling forecast's window.
   date written as text (`"40"`, `"2025-07-01"`) compares as one with a
   column of numbers or dates; a number never compares with text (`"n/a"`
   isn't more than 50, nor less).
+* **A quantity is written with its unit**, `:value "1 km"`, for a column
+  of lengths in any unit; also in `:between`, `:in`, `:limit`'s `:from`
+  and `:while`, and the values `:clean` replaces, fills and puts in. One
+  of another kind (`"1 kg"` for a length), or for plain numbers or dates,
+  is an error (#UNIT) saying what the column measures. Beside text it's
+  text: a `pack` of `"500 mL"` is found as it's written.
+  * A column whose rows are in different units (litres and kilograms)
+    needs the rows of one unit first: `{:op :filter :column :unit :test
+    := :value "L"}`, then `"3 L"`.
+  * A column of plain numbers (one your code worked out from plain
+    numbers) can't be compared with a quantity either: give it a unit
+    where it's worked out (`(* 2 "1 km")`), or work it out in the table
+    itself (`=[@dist]*2`), where units work themselves out.
+  * A cell's value (`:value far`) is compared as it is, with its unit.
+    If the cell and the column measure different things, it's an error,
+    as `(> total far)` is.
+  * In a **query**, the database's numbers have no unit, so a quantity is
+    an error, except in a column of text, saying what to write. Give the
+    number in the unit the column is in: `(/ far "1 km")`.
 
 **Limits.** A SQL step and *⇄ Rows left out* are the Data tab's only.
 Steps move one place at a time (▴ ▾), not by dragging. A kept group's
@@ -8102,9 +9217,16 @@ Query's *Expand* does.
   * `{:op :unpivot :columns :all :name :symbol :value :quote}`.
 * **Values as they should be.** `{:op :type :column [:open :close] :to
   :number}` changes several columns at once: numbers sent as text become
-  numbers. `{:op :type :column :t :to :date :from :unix}` reads Unix
+  numbers. `{:op :type :column :day :to :date :format "dd/mm/yyyy"}` reads
+  dates in that layout (03/04/2026 is 3 April), any of those *Change
+  type* lists; without one, as a date typed in a cell is read. `{:op :type :column :t :to :date :from :unix}` reads Unix
   times (seconds since 1970; `:unix-ms` for milliseconds) as a date and
   time where you are. In a formula, `(from-unix t)` does the same.
+  `{:op :type :column :symbol :to :one-of :of "symbols"}` says a column
+  holds values of another table's column (`symbols`, read from the
+  formula's grid; *one of* in the step's form): its values stay as they
+  are, and open that table's
+  records where it has a page (§53). Renaming `symbols` renames it here.
 
 ## 44. Repeat: a cell as one formula
 
@@ -8157,8 +9279,8 @@ across, and a second chart showing just the days you picked.
   formula moves into `:data` for you.
 * **Drag across** a chart with numbers or dates across to pick a range;
   drag the grey band to move it; click outside it to pick nothing. The
-  cell holds `[from to]` (dates as date numbers, whole days when the
-  data's are).
+  cell holds `[from to]`: dates (whole days when the data's are), or
+  amounts in the unit drawn across (`[2 km 5 km]`).
 * **Click a column** of a chart with names across to pick that name (the
   others fade); click beside the columns to pick none. The cell holds
   the name.
@@ -8172,8 +9294,9 @@ across, and a second chart showing just the days you picked.
   `[45750 45780]`, moves the band.
 * **In a panel**, bind the chart to an option as any control: `(input
   [:zoom] (chart :line :date :price {:data rows :pick :across}))`; a
-  drag rewrites the panel's formula, `{:zoom [45720 45740]}`, and the
-  panel can draw `(picked rows :date (:zoom opts))` beneath it.
+  drag rewrites the panel's formula, `{:zoom [(DATEVALUE "2025-04-01")
+  (DATEVALUE "2025-04-12")]}`, and the panel can draw `(picked rows
+  :date (:zoom opts))` beneath it.
 * Columns, bars (sideways too), lines, areas and points can pick. A pie,
   a combination on two axes and the other kinds say so in the chart.
 
@@ -8217,14 +9340,23 @@ opened the same way.
   for any); a customer's or an order's number opens it on *A customer*
   or *An order*, where typing over a detail changes it in the database
   and Undo changes it back; an order's lines can be added and removed;
-  browser Back returns to the search. *Shapes* says what each table
-  holds. A green frame shows where to type: the boxes, and the columns
+  browser Back returns to the search. It opens on its facade (§54),
+  the same work laid out as pages with a menu of their own: a customer
+  or an order can be added, opened, changed and removed there without
+  any other part of RecDep. Advanced, beside Home, shows the sheets
+  behind it. *Lists* holds what the drop-downs offer. A green frame shows where to type: the boxes, and the columns
   of the database grids you can type over. The form sheets are
   protected (§47), so everything else on them refuses typing: their
   tabs carry a lock, and the bar above each says so. It's a
   `.recdb`, so Save keeps the database with it.
   The third is **Share portfolio**: shares bought and sold, valued at
   live prices in pounds, with its history and a sheet for one share.
+  Every tab is a block: each one's cell (Inspector, Inputs) shows what
+  it's given and from where, and the home page only shows what they
+  give (its value, move and gain are the holdings'). Its shares tab
+  lists the shares it knows, held or watched, and a symbol in the
+  trades, holdings or prices opens its share. It's a `.recdb` too: its
+  daily prices are kept in its database (§56).
   Each example is built as a sheet should be: its figures named and
   given their units, the tables its formulas make too (a plan's days
   and costs, a portfolio's prices, an order's amounts), every column of
@@ -8245,7 +9377,8 @@ opened the same way.
   `https://klibro.github.io/recdep/?open=examples/project-plan.redn`
   (an address relative to the app, or any full address). Over a sheet
   of yours (the one the browser kept from last time) it asks first;
-  Cancel keeps yours. It opens once:
+  Cancel keeps yours. Otherwise a blank sheet shows while it's fetched.
+  It opens once:
   the address bar then drops the `?open=`, so reloading the page keeps
   your edits instead of opening the sheet again. A cell to go to can
   follow, as always: `…?open=examples/project-plan.redn#B4`.
@@ -8253,29 +9386,49 @@ opened the same way.
 ### The project plan
 
 How the Project plan example is put together, to use it or to build
-your own. It is built from **blocks** (§6, *Inputs that take a
-concept*): the sheet holds the data and the dates, and each block is a
-self-contained grid saying what it takes and gives, bound to them or to
-another block's outputs. Select a block's cell and the Inspector's
-Inputs show its bindings; its body holds only its own data and
-workings. The summary at the top reads the blocks' outputs, never their
-insides.
+your own. It is built wholly from **blocks** (§6, *Inputs that take a
+concept*), the same blocks the Block library serves (§4, *The block library*): each is a
+self-contained grid saying what it takes and gives, given another
+block's outputs. The data are blocks too: the settings, the resources,
+the tasks and the roles. Select a block's cell and the Inspector's
+Inputs show what it's given; its body holds only its own data and
+workings. The summary at the top only reads the blocks' outputs, never
+their insides, and works nothing out itself. The facade, the plan as
+its team sees it, is the sheet's own page, not a library block.
 
-* **Settings**: the start date, the *status date* (the day the actuals
-  are as of; work not done is scheduled after it) and *Level resources*
-  (ticked, a resource does one task at a time).
-* **Resources**: each one's name, *units* (1 full time, 0.5 half) and
-  day rate (`$600/d`). A machine is a resource too: the device lab.
-* **Tasks**: an ID, the task, its phase, its *work* in days (the most
-  likely), its *Low* and *High* (the least and the most it could take,
+The blocks name things alike: what one block gives is named as the
+input taking it (*status_date*, *capacity_left*, *effort*), so placing
+the blocks on an empty sheet gives every input by itself.
+
+* **Project settings** (a block): the start date (*project_start*), the
+  *status date* (the day the actuals are as of; work not done is
+  scheduled after it) and *Level resources* (ticked, a resource does
+  one task at a time).
+* **Resources** (a block, a table): each one's name, *units* (the person-days a day each
+  works: 1 full time, 0.5 half) and an hourly rate (`$75/h`). A machine
+  is a resource too: the device lab.
+* **Person-days and days.** Work, its Low and High, and time spent are
+  in person-days (`pd`), the sheet's own unit for 8 hours, so an
+  estimate of 5 days' work is typed `5`, and `40 h` is the same. A day,
+  `1 d`, is 24 hours, three person-days. What a person-day costs is its
+  hours at the resource's rate. A task's days, its wait, its slack and
+  the slip are calendar days (`d`), the wall clock's: from its start to
+  its finish, weekends included. A lag in
+  *After* is a length of time in whatever unit suits it: `12-2d`, `5+16h`,
+  `5+1pd`. The calendar gives each resource's time in person-days a
+  day: units 0.5 is half a person-day a day. Other units of your own are
+  defined in the same way. For example, `(defunit pw "5 pd")` in the
+  library gives a person-week, and work of `2 pw` is 10 person-days.
+* **Tasks** (a block, a table): an ID, the task, its phase, its *work* in person-days (the
+  most likely), its *Low* and *High* (the least and the most it could take,
   for Schedule risk: a Low above Work, or a High below it, is refused
-  where it's typed), who does it, what it waits for (*After*: IDs, `3, 4`; a lag in working days,
-  `12-2d`), a *Not before* date, a *Priority*, and, as work happens,
+  where it's typed), who does it, what it waits for (*After*: IDs, `3, 4`; a lag in any unit of
+  time, `12-2d`, `5+16h`), a *Not before* date, a *Priority*, and, as work happens,
   *Started*, *Finished* and *Done*. Who does it is asked for in three
   ways: *Resource* names people or things, *Role* asks for any one of
   a role's people (the one finishing first), and *Follows on* gives it
   whoever got another task.
-* **Roles**: a row per resource per role, so Ana is a designer and a
+* **Roles** (a block, a table): a row per resource per role, so Ana is a designer and a
   developer.
 * **Working calendar** (a block): takes the resources, keeps its layers
   as its own tables (the working week, public holidays, company
@@ -8283,7 +9436,7 @@ insides.
   said to be capacity. A layer's Resource is ticked from the resources
   it takes (blank is everyone): a name nobody has is refused.
 * **Timesheet** (a block): a row per person, day and task, *Spent* in
-  days; Task is picked from the tasks with the ▾, Resource from the
+  person-days; Task is picked from the tasks with the ▾, Resource from the
   resources (it takes both). It gives effort.
 * **Scheduler** (a block): the Schedule step over the tasks, into the
   calendar, from the start and status dates, a role's people from the
@@ -8306,8 +9459,8 @@ insides.
   * **Compare … with …**: pick two from the ▾ beside each, any two
     baselines, or one and *Plan now*, the plan as it is. *Comparison*
     puts them side by side, task by task: each one's start and finish,
-    how far the start and the finish moved in working days (on the
-    calendar), the work and the cost, and what became of the task:
+    how far the start and the finish moved in days, the work and the
+    cost, and what became of the task:
     *added* (only the second has it), *gone* (only the first), *later*,
     *sooner*, *moved* (its start, not its finish) or *same*. *As a
     Gantt* draws the second's bars over the first's (thin and grey),
@@ -8320,17 +9473,19 @@ insides.
     `_compare`, is private: §6): the block gives the baseline and when it
     was taken.
 * **Tracking** (a block): the plan beside the baseline, task by task:
-  the slip in working days, and earned value at the status date
-  (planned value, earned value, actual cost). Time spent is the
-  Timesheet's effort, summed by task in its binding.
+  the slip in days, and earned value at the status date (planned value,
+  earned value, actual cost). Time spent is the Timesheet's effort,
+  which it sums by task itself; its actual cost is each person-day
+  spent at what a person-day of the task costs.
 * **Gantt** (a block): the plan as a chart, the baseline's bars beneath,
   the part done darker, the status date in red. Click a bar: under the
   chart, that task's row of Tasks, to change there and then; the plan
   and the chart follow.
-* **Load** and the two loading views: each resource's days booked
-  beside its working days, week by week, from the week of the status
-  date for *Weeks shown* weeks; one view draws it week by week, the
-  other person by person. Both take the same load, so either can
+* **Load** (a block) and the two loading views: each resource's
+  person-days booked beside the person-days it has, week by week, from
+  *Load from* (the week of the status date) for *Weeks shown* weeks,
+  and the weeks someone is overbooked; one view draws it week by week,
+  the other person by person. Both take the same load, so either can
   replace the other.
 * **Next project** (a block): a second project's tasks, scheduled into
   what the relaunch leaves its people, and beside it on the calendar
@@ -8433,14 +9588,19 @@ it off.
   is data, and framed when it's read. Blanks in a grid that works
   something out go as its text does: name one, or read it, and it's
   framed. A range's top row is headings when it's all text and something
-  under it isn't. A label a formula reads by itself is framed: it can't
-  be told from a box to type text in.
+  under it isn't, and text alone over a number at the top of a range
+  (Qty over 3, summed from its top) is a heading too: name the cell and
+  it's a value, framed. A label a formula reads by itself is framed: it
+  can't be told from a box to type text in.
 * **You can see what's protected**: a sheet with anything protected has
   a small lock after its name on its tab, and the bar above its grid
   (where the grid's name is) says *🔒 Protected* and *type in the green
   frames*, or *🔒 Partly protected* and *some cells here refuse typing*
   when only some of what's shown is (a heading row, a form drawn inside
-  it). A grid that protects nothing shows the lock alone and *nothing
+  it). A protected grid with a grid drawn in it that isn't protected
+  (a template shown on a protected sheet) is *Partly protected* too:
+  protecting a grid covers its own cells, and the grid in it takes
+  typing until it's protected as well. A grid that protects nothing shows the lock alone and *nothing
   here is protected*: everything there takes typing. (A sheet with
   nothing protected anywhere shows no lock at all.)
 * **The lock** is that *🔒 Protected* in the bar above the grid. Click it
@@ -8497,17 +9657,35 @@ and typed it: the view and everything else follow.
   matches the table's only by name isn't taken for it: it must be the
   same value.
 * **New records**: a table shown as it is (a reference to it, `=tasks`
-  or `$!tasks`, drawn as a grid) shows the table's empty row after its
-  records too, as the last row of its grid. Type a record there and the
-  table takes it, keeping an empty row after it as it does when typed
-  into directly (§19), and the view follows: Enter goes on to its new
-  empty row. A sorted or filtered view has no such row (a record typed
-  there could land anywhere, or not show), nor does a view protected
-  outright, or one of a table whose last row already holds a record:
-  type into the table itself once to give it its empty row. Pasting
-  several records past the end isn't done yet: paste into the empty row
-  one record at a time, or into the table. Inserting a row inside the
-  table is done in the table itself.
+  or `$!tasks`, drawn as a grid) shows an empty row after its records.
+  Type a record there and the table takes it, keeping an empty row after
+  it as it does when typed into directly (§19), and the view follows:
+  Enter goes on to its new empty row. Its worked-out columns are filled
+  in, and take no typing.
+  * **A whole record must be possible.** The row is there only when each
+    column a record needs is shown, and open to typing in both the view
+    and the table. A column doesn't count if it's worked out or has a
+    default. So a table protected except for the columns you type in
+    takes records, and one that keeps its items protected doesn't.
+  * **Filtered, on a facade**: steps (§43) that only filter and choose
+    columns show the row too. What an `=` filter asks for is filled in
+    for you, even in a column the view doesn't show, and you're told. A
+    record the view wouldn't show isn't added: you're told what its
+    filters ask for, so you can type that first, and where else you can
+    add it.
+  * **Not sorted, joined or worked out**: the record would move while
+    you typed it, and the next value would go into another one. The view
+    says where to add it instead: a view of the whole table, or the
+    table itself.
+  * **Several at once**: paste a block of records into the empty row.
+    The table grows to take them, above its totals row if it has one,
+    each record's worked-out columns are filled in, and one Undo takes
+    them all back. If one value is refused, none of it is pasted. Leave
+    worked-out columns out of the block.
+  * **A query's rows** (§53): a facade's view of a query of one table
+    ends with an empty row too, where a new row is held until it has
+    what its table needs, as at the query itself.
+  * Inserting a row inside the table is done in the table itself.
 * **A column's default** (§19) shown in a view (a new task's work, 0
   until given) is typed over as in the table: the table's cell takes
   the value.
@@ -8517,7 +9695,11 @@ and typed it: the view and everything else follow.
 * **The table's rules apply**: its protection (§47), validation (§16)
   and column kinds (§19); typing text, numbers and dates follows the
   table's column (§12). Each edit is one undo step; the status bar says
-  which cell was written.
+  which cell was written (on a facade it doesn't, §54: the cell shows
+  it).
+* **A row that moves or goes**: typing can change where a sorted view
+  puts a row, or take it out of a filtered one. A note beside the cell
+  says so, and where the record still is. Undo takes the change back.
 * **In your own functions**: rows read from a table keep where they came
   from through `filter`, `sort-by`, `assoc` and `merge`. A row built
   afresh can say it came from another with `(from-row src new)`, so its
@@ -8535,6 +9717,9 @@ and typed it: the view and everything else follow.
 * Typing, Delete and paste write through (a pasted formula goes as its
   value); fill and cut over such cells don't: they're refused, saying
   the grid is a formula's.
+* A value is typed, not a formula: in a sorted view, what the formula
+  reads would be other cells once it's in the table. It's refused; type
+  its value, or write the formula in the table's cell.
 * A view writes a table's typed values, never its formulas: typing,
   Delete or a paste over a cell the table works out (a column of
   lookups, say) is refused, saying which formula it is. Edit the
@@ -8622,10 +9807,15 @@ waits for, its earliest date and its resources allow. It suits
 projects, and also production orders on machines, or lab and studio
 sessions with their rooms and crews.
 
-* **Columns to pick:** the ID; the work in days; who does it (one or
+* **Columns to pick:** the ID; the work in days (a number, or a length of
+  time, `16 h`, `2 pd`, typed or as text; text that's neither, `lots`, is
+  refused, and a blank is no work); who does it (one or
   several, `Dee, Chen`); what it waits for (IDs separated by commas, a
-  lag in working days after an ID: `12-2d` starts two days before 12
-  finishes, `5+3d` three days after); the earliest date (Not before):
+  lag after an ID, in any unit of time: `12-2d` starts two days before 12
+  finishes, `5+3d` three days after, weekends included, `5+16h` sixteen
+  hours after, `5+1pd` a person-day after where the sheet defines one; a
+  row starts on a whole day, so a lag that ends part-way through a day
+  starts it the next working day); the earliest date (Not before):
   a column of each row's, or *a date or a cell…* for one date for every
   row, typed as you type a date in a cell (`15 Feb 2027`, `2027-02-15`)
   or a cell holding one (click it), read back beside it (*the date Mon
@@ -8781,14 +9971,16 @@ sessions with their rooms and crews.
   finishing with a short one starts there at the earliest.
 
 It adds **start**, **finish**, **days** (working days from start to
-finish), **wait** (days it waited for its resources), **slack** (how far
-it could slip without moving the last finish; as late as possible, how
-much earlier it could start), **critical** (no slack) and, when it's
+finish; calendar days, `d`, when the work is a length of time such as
+`5 pd` or `3 d`, weekends included), **wait** (days it waited for its
+resources), **slack** (how far it could slip without moving the last
+finish; as late as possible, how much earlier it could start), **critical** (no slack) and, when it's
 given resources, **booked** and **assigned** (who does it, each
 `M1 | M2` the one picked); given started or finished dates, **state**
 (*done*, *in progress* or *not started*); given due dates, **late**
-(working days past due: 0 on time, blank for a task with no due date;
-a task due on a Saturday and finished on the Monday is a day late);
+(working days past due, or calendar days when the work is a length of
+time: 0 on time, blank for a task with no due date; a task due on a
+Saturday and finished on the Monday is a working day late);
 given pools, who is on it or follows on from, **who-check** (blank, or
 what to check about who the row went to). Their other columns pass
 through.
@@ -8915,8 +10107,17 @@ that matches wins**, as in a style sheet:
   more than 1 for longer days. For a pool of things (three projectors,
   twelve seats, 100 widgets in stock) it's how many there are: 3, 12,
   100.
-* A day no row matches is a full working day. So a calendar holds its
-  own weekends: give it a weekend row (blank Resource, `Sat, Sun`, 0).
+* **Or the time worked that day**, a length of time: `8 h`, `4 h`, or a
+  unit of the sheet's own such as a person-day. A calendar is one or the
+  other: beside hours, a share such as 0.5 is refused, saying to give it
+  in hours (0 is a day off either way). What's read from a calendar of
+  hours is a length of time: a day's capacity, the sum over a week, the
+  load. Work scheduled into it is a length of time too; a plain number
+  of work is refused, saying to give its unit.
+* A day no row matches is a full working day (in a calendar of hours,
+  the whole day, 24 h: give everyone a row of their hours). So a
+  calendar holds its own weekends: give it a weekend row (blank
+  Resource, `Sat, Sun`, 0).
 
 Order matters: put a resource's half time (Chen, 0.5, no dates) before
 the weekend, or Chen would work half of every Saturday.
@@ -8989,7 +10190,8 @@ same.
 
 * `(working-days from to cal "Ana")` sums the capacities: Chen at half
   time has 2.5 in a week of five.
-* `(capacity d cal "Ana")` is one day's: 0, 0.5, 1.
+* `(capacity d cal "Ana")` is one day's: 0, 0.5, 1 (in a calendar of
+  hours, `8 h`).
 * `(work-end start work cal "Ana")` is the day `work` days of work begun
   on `start` are done, each day doing its capacity: two days at half
   time take four working days.
@@ -9113,7 +10315,7 @@ takes all three. To book how many, put a **Uses** in place of Takes:
   first, then the amounts used. A meeting taking 0.2 of everyone's
   Monday takes 0.2 of the projectors too, unless it names who it's for.
 * **Units.** Give the Capacity and Uses cells a unit of your own
-  (`custom-units` with `"projector" :kind`, §25) and they show "3
+  (`(defunit projector :kind)`, §25) and they show "3
   projector"; the calendar reads the number. Cells of one kind convert
   as usual (a stock of 5 t and a reservation of 200 kg agree). Don't
   give a share a time unit: 8 h is a third of a whole day, not a
@@ -9201,6 +10403,11 @@ change on a date and a team's shifts are all rule tables.
 * **A blank cell holds for anything.** A cell can list several values
   (`Gold, Platinum`). Text matches whatever its case, and numbers
   match the same number typed as text.
+* **A condition can't be an amount** (5 kg, £20), asked for or in the
+  rules: conditions are matched as text, so 5000 g wouldn't match 5 kg.
+  Match a label (heavy) or a plain number, or look the amount up:
+  `(XLOOKUP w weights prices "3 GBP" -1)` takes the row of the largest
+  weight up to w.
 * **`:date`** is matched against From and To (both days included, a
   blank To is the From day alone) or, with neither, a Date column. Its
   day of the week is matched against Weekdays, or against a column
@@ -9429,10 +10636,12 @@ it, and open the file here again.
 The rows are laid out as a grid of their own in the cell, headed by the
 columns' names, and read like any grid: `(SUM A1!hours)`,
 `(count A1)`. Each `?` takes the next value after the SQL (a cell, or
-any value). A cell shown as a date (by its kind or its number format)
-goes in as the database's text for it, `2027-01-04`, so `(query "…
-where placed >= ?" from_date)` works as it reads (for its day number
-instead, pass a sum, `(+ from_date 0)`). A value that isn't a
+any value). A date goes in as the database's text for it, `2027-01-04`
+(`2027-01-04 13:30:00` with a time of day), whether it's a cell shown
+as a date or worked out (`(- (TODAY) "90 d")`), so `(query "… where
+placed >= ?" from_date)` works as it reads (for its day number
+instead, pass `(N from_date)`). A DATE column's values come back as
+dates, so `(+ row_date "1 d")` works on them. A value that isn't a
 number, text, a date or TRUE/FALSE (a function, a list) is refused,
 naming it: `TRUE` written in a cell's formula is Excel's function; the
 value is `true`. A column the database gives no type (a value worked
@@ -9502,8 +10711,75 @@ dates, whole numbers whole numbers.
   query. A single cell of it reads as it is. Such a query takes a few
   seconds to lay out.
 
-**Writing.** Rows of the sheet's database are written, never by a
-formula, but:
+**Keeping what comes from outside: `keep-rows`.** A table is the place
+for what piles up, such as years of daily prices: the sheet then holds
+only the part you look at. A cell says which rows to keep:
+
+```clojure
+(keep-rows "daily_prices" fetched {:key [:symbol :date]})
+```
+
+* **What happens.** Once the sheet has settled, each row of `fetched`
+  whose key (here symbol and date) isn't in the table is added, and one
+  whose other values differ is changed. The rest stay as they are, and
+  so do rows no longer in `fetched`: they're the history. Read them
+  with a query of the part you want, the last 90 days or a close a
+  month.
+* **The cell says what it did**: `{:table "daily_prices" :rows 18
+  :added 4 :changed 0}`. Another cell reads a part by its name,
+  `kept!added`.
+* **The table is made the first time**, its columns named by the
+  headings, its key the `:key`. A table of that name with other columns
+  or another key is refused, saying how it differs: nothing of yours is
+  written over. Before that, a query of it waits, saying which cell will
+  make it. To have it made empty, before any row comes, say what its
+  columns hold by a step (*Change type*).
+* **A sheet without a database** keeps nothing, and the cell says so.
+  Type such a cell, or place a block holding one, and RecDep asks once
+  whether to give the sheet a database. Opening a sheet never asks.
+* **What isn't kept.** Rows worked out from an old answer, shown
+  dimmed, or from one still on its way; and anything a what-if, goal
+  seek, a simulation, a test or `call` works out. A linked copy of a
+  block keeps its own rows, as a copy does.
+* **The rows aren't typed into.** The next answer would write over a
+  correction, so typing into a query of a kept table is refused, naming
+  the cell that keeps it. Put corrections in a table of your own, and
+  join it in the query; or give `{:only-new true}`, which leaves every
+  row already there alone, and type over those.
+* **It's no undo step**, as a web answer isn't. Save writes the rows to
+  the file with the rest.
+* A table holds text, numbers, dates and TRUE/FALSE. An amount with a
+  unit is refused: keep its number, and the unit or currency in a
+  column of its own.
+* `keep-rows` is the cell's whole formula: work the rows out inside it.
+  Rows worked out from the table they're kept in, changing it every
+  time, are stopped, and the cell says so.
+
+**Asking only for what's missing: `held-rows`.** It says what a table
+has already, a row for each thing you name:
+
+```clojure
+due      (held-rows "daily_prices" (for [s (flatten symbols)] {:symbol s}) {:from first_day})
+fetched  (web url {:query {:symbol due!symbol :start_date due!ask_from}
+                   :each [:symbol :start_date]})
+```
+
+Each row has `first` and `last`, the first and last day held, `rows`,
+how many, and `ask_from`, the day to ask from: `:from` while there's
+nothing, then the first of the month (of a few days before the last day
+held, so a late correction is picked up). A new share is asked for
+whole, the others for a few days. A share that was first traded after
+`:from` has no earlier days to hold, so it's asked for whole each time.
+
+**A block that does this can be placed many times.** Its copies and
+linked copies keep their rows in one table, so let the key say what a
+row is about (market, symbol and date), and give the table's name as an
+input. The Map, the Shelf's *Block library* and `recdep blocks` say
+which tables a block reads and keeps rows in.
+
+**Writing.** No formula writes by being worked out; only `keep-rows`,
+above, has rows written, once the sheet has settled. Otherwise rows of
+the sheet's database are written:
 * **by typing into a query's grid**, in a column that comes from a
   table whose key the query also selects (`select id, task, hours from
   tasks`: task and hours can be typed into; a worked-out column such as
@@ -9563,7 +10839,9 @@ query's cell, or a view's field, is checked first, as typing into any
 cell is: against its column's type, and against the rules of the grid
 it is in (a lookup that refuses what isn't there, values listed,
 bounds), so *9999 isn't one of customers' id* is said before the
-database is asked. The database's own rules hold too, and its refusals
+database is asked. A CHECK's numbers are the database's, which have no
+unit: in a column you've given one (a price in GBP), they're in it, so
+`price >= 0` is at least 0 GBP. The database's own rules hold too, and its refusals
 say what broke: *customer_id 99999 isn't the id of a row of customers*;
 deleting a customer who has orders, *11 rows of orders name this row of
 customers (by their customer_id): delete them, or change their
@@ -9599,28 +10877,21 @@ steps do: `:where [{:op :filter :column "discontinued" :test := :value
 checks nothing (its ▾ shows the first 10,000). Copied into the
 database, a column with such a rule refers to the table (REFERENCES).
 
-**Where a table's records open.** Say it once, on the table's shape:
-
-```clojure
-(table-shape "customers" notes {:opens "$!customer_card!customer_id"})
-```
-
-Then every key of customers the sheet shows (a search's id column, an
-order's customer_id shown by name, a customer's id among their orders)
-is drawn as a link: a click writes the key into that cell and goes
-there, as `(opens …)` does, and Back returns. A cell's own renderer
-still wins; the form the key belongs to (the card's own key box, its
-record's id) isn't a link to itself; a table whose shape says nothing
-has no links. The ▾ of a key that is a link is still there when the
-cell is selected.
+**Where a table's records open.** In the Data tab, open the table's
+fold: *Records open in* names the cell its key is written into, such as
+`$!customer_card!customer_id`. Then every key of customers the sheet
+shows (a search's id column, an order's customer_id shown by name, a
+customer's id among their orders) is drawn as a link: a click writes the
+key into that cell and goes there, and Back returns. Empty the box and
+they are plain again. The form the key belongs to (the card's own key
+box, its record's id) isn't a link to itself. The ▾ of a key that is a
+link is still there when the cell is selected. It is one of the top
+grid's rules, so the Rules tab lists it there too. To open one column's
+keys somewhere else, give that column a rule of its own (§10, *What a
+column means, and where its records open*).
 
 **Forms without code.** The standard library has renderers for the
 usual form actions, each a button labelled with its cell's value:
-* `(opens "$!customer_card!customer_id")`, over a column of keys (where
-  no table shape says where the table's records open, or to open them
-  elsewhere):
-  each id drawn as a link that writes it into that cell (a form's key)
-  and goes there. Back returns to the search.
 * `(insert-button "customers" new_customer {:opens
   "$!customer_card!customer_id"})` adds a row. Its values are a map
   (`{:customer_id customer_id :placed (TODAY)}`), or a form: a small
@@ -9704,10 +10975,14 @@ it; otherwise it is refused, naming them, since a `.redn` can't
 hold them. Right-click a query's cell → *Convert to a plain grid* keeps
 its rows as values.
 
-**One tab at a time.** A sheet's database can be open in one tab of a
-browser. Another tab starting the same sheet shows it, and says so in
-the status bar; it can't save until the first tab is closed and it is
-reloaded.
+**One tab at a time.** The sheets' own databases can be open in one tab
+of a browser at a time. Another tab whose sheet uses its own database
+shows the sheet, and says so in the status bar; it can't save until the
+first tab is closed and it is reloaded. A sheet that uses one of a
+server's databases in place of its own (the Data tab, *This sheet's
+database*) doesn't count: it lets go of its own, so another tab can open
+a `.recdb`; and a `.recdb` whose sheet uses one of a server's is opened
+without its own tables, which stay in the file.
 
 What's in the file: an ordinary SQLite database. The sheet is in a
 table named `recdep_sheet`; tables whose names start with `recdep_` are
@@ -9728,6 +11003,18 @@ the new results.
   of the model: `$!model!rate`, `$!model!B2`. It shows that cell's
   value. Written by name where the cells have names, it reads as what it
   is.
+* **A range linked whole**: a cell whose whole formula is one reference
+  to a range of the model (`..!Sheet1!A1:B3`) shows the range there,
+  spilled over the cells below and to the right. Each of those cells,
+  and the formula's own, is a link to the range's cell at the same
+  place, and takes typing as a link does: a value goes into the model's
+  cell, a cell of the range worked out by a formula refuses, and text
+  goes through only where left open. A value typed below or beside the
+  range shown is outside it, so the range doesn't grow from the facade.
+  Each cell shows in its model cell's number format and unit (and with
+  its renderer, but for the formula's own cell, whose renderer would
+  draw the range whole) until it has a format of its own. A range drawn whole (by a chart, say), or
+  one whose spill is held up, takes no typing.
 * **Paste link** builds them: copy cells of the model, go to the
   facade, right-click → *Paste special ▸ Paste link*. Or pick them one at a time: type `=`
   in a facade cell, go to the model's cell (the Outline, the breadcrumb,
@@ -9742,7 +11029,9 @@ the new results.
   a date as the model formats it, a chart as its chart. Give the link
   its own to differ: a format, a renderer, or a unit of the same kind
   (a distance the model keeps in km, shown in mi on the facade; a unit
-  of another kind is flagged, and the value shown in its own). A grid
+  of another kind is flagged, and the value shown in its own). A number
+  typed there is in the unit the link shows: 10 typed into the link in
+  mi is 10 mi in the model, shown there as 16.09 km. A grid
   or table picked into a facade is drawn there as a grid
   (`(grid-view)`), kept on the link. A renderer given by a rule (the
   Rules tab) isn't taken.
@@ -9768,11 +11057,16 @@ the new results.
   (as a sheet opens):
   * Type into a link to a value the model holds (an input): the value
     goes into the model's cell, checked there as if typed there (its
-    kind, validation and protection), in one undo step, and the status
-    bar says which cell was written. These cells have the soft green
-    frame of open cells, and the writes-through mark; the formula bar
-    shows the model's cell, and a list's ▾ or a date's picker is the
-    model cell's own.
+    kind, validation and protection), in one undo step. These cells have
+    the soft green frame of open cells, and the writes-through mark;
+    hovering one, or the Inspector, says which cell typing there writes.
+    The formula bar shows the model's cell, and a list's ▾ or a date's
+    picker is the model cell's own.
+  * It's as quiet as typing in any cell: the cell shows what you typed.
+    You're told when something else happens. A refusal says why. A paste
+    or Delete says what it left out. If what you type makes a sorted view
+    move the row, or a filtered one stop showing it, a note beside the
+    cell says so, and where the record still is.
   * Delete clears the model's cell; paste writes values into the model's
     cells (a formula copied goes as its value). Cut cells aren't moved
     onto links (they would replace them): copy and paste instead.
@@ -9789,6 +11083,17 @@ the new results.
     database (§53) writes that row, as typing into the query does: text
     too, since a database's column holds text as data. So a facade lays
     a record out by links.
+  * A button on a link works as it does in the model: what its
+    renderer names (the order it ships, the form it adds from) is found
+    beside the model's button, so the link needs nothing but the
+    reference.
+  * Following a link to a record, or pressing a button that opens one,
+    stays on the facade: it goes to the facade's own cell linked to the
+    one the model opens (the first, where the facade has several). An
+    order's number pressed in a list opens the facade's order page, not
+    the model's. Where the facade has no link to that cell, it goes to
+    the model's, so give each record the facade opens a page with a
+    link to its key.
   * Type into the facade's own inputs: a cell of the facade itself,
     named, holding a value or nothing, that a formula reads (a search
     box: `find_name`, read by the query beside it). It takes typing,
@@ -9810,14 +11115,85 @@ the new results.
   link into another grid is typed over before its grid is a facade.
 * **Hiding the model**: with Advanced off the model has no tabs. A grid
   named with a leading `_` has none even with it on (§36).
-* **What it can't do yet**: a link is the whole formula: a link to a
-  range or a formula using model cells shows its value but takes no
-  typing. A grid or table linked and drawn as a grid (`(grid-view)`)
+* **A menu of its own**: to let a facade be used with nothing around
+  it, make each page a grid in the facade, and write the menu once, a
+  note of links between them: `[[$!facade!orders!A1|Orders]] ·
+  [[$!facade!customers!A1|Customers]]`, its renderer `note`. Each page's
+  first row is a link to that cell (`..!menu`), so the menu is changed
+  in one place. Pressing one only moves the view: there is nothing to
+  undo, and the browser's Back returns to the page before. The Order
+  book's facade is made so.
+* **Pages in a window**: a cell whose formula is `(window …)` shows
+  another grid in it, its own cells, live, as a frame shows another page
+  in a web page: `(window (if (= page "Orders") ..!orders_page
+  ..!settings_page))`, or `(window (case page …))`. So a facade can have
+  chrome of its own, a nav bar of radio buttons or buttons setting
+  `page`, with its pages switched in the middle. The tour's facade has
+  one.
+  * Inside `window`, a grid's reference where it's chosen (a branch of
+    `if`, `case`, `cond`, a map looked up, or of Excel's `IF`, `CHOOSE`,
+    `SWITCH` and the like) means the grid, not its values: the window depends on what chooses (`page`)
+    and on nothing in the pages, so showing one costs what going to its
+    tab would. A grid read anywhere else in the formula is read as
+    anywhere: `(window (if (empty? orders) empty_page orders_page))`
+    tests what `orders` holds, and the window follows it. Nothing chosen
+    (nil) shows nothing.
+  * The window is all its cell holds: `(str (window …))` is refused,
+    saying why. A formula reading the window's cell is refused,
+    pointing at the page: read the page itself.
+  * The pages are best the facade's own grids, built of links: the lock,
+    the green frames and typing passed on work in them as on the facade.
+    Named with a leading `_` they have no tabs, and the window is the
+    way to them. A window can show a grid outside the facade, but the
+    formula checks flag it, chosen only or tested too: the lock doesn't
+    cover that grid's cells.
+  * Click into a window and the cell is selected there, the view staying
+    where it is. The breadcrumb says both cells, the window's and the
+    page's: `$!facade!home!B3($!facade!page1!A1)`; click the page's part
+    to go to the page on its own. The arrows step out at the page's
+    edge into the facade's cell beside the window; Esc (with one cell
+    selected) and Alt-↑ go back out to the window's cell. The web
+    address says both (`#B3(B5!A1)`), so reloading comes back to the
+    cell in the window.
+  * Showing another page changes the cell that chooses, so Undo shows
+    the page before. The browser's Back doesn't switch pages. A link to
+    a record on one of the pages doesn't either: it goes to the page on
+    its own. Where records open from one page to another, use pages
+    with a menu instead.
+  * A page larger than its cell scrolls inside it: a span or a taller
+    row gives it room.
+  * A window can't show the grid it's in: it says so instead of showing
+    itself without end.
+* **A facade's front page** is best what there is to do, not a list of
+  the other pages: the figures that matter, a form for what's done most,
+  and short lists whose IDs open the records. Keep the other pages in
+  the facade's margin (§36), so they have tabs and no place on it, and
+  give every page the same first row, a link to one note that is the
+  menu (`[[$!facade!orders!A1|Orders]]`). A menu's link to a cell in a
+  view (`[[$!facade!A5!A2|New order]]`, a form's first box) opens the
+  page the view is on, with that cell selected (the order book's Orders
+  page has one, to its front page's form). The order book example is
+  laid out so.
+* **What it can't do yet**: a link is the whole formula: a formula
+  using model cells shows its value but takes no typing. A grid or table linked and drawn as a grid (`(grid-view)`)
   takes typing in its cells, which goes to the model's cells (checked
-  there, refused where they're results). A table linked as it is takes
-  new records too, typed into its empty last row (§48); a sorted or
-  filtered one doesn't. An error in the model shows on the
-  facade as anywhere, naming the model's cell.
+  there, refused where they're results). A grid that isn't a table is
+  laid out cell for cell, where its cells are, and its text, as a
+  link's, is a label until left open. A table linked as it is takes
+  new records too, typed or pasted into its empty last row, and so
+  does one that steps filter; a sorted one doesn't, and says where to
+  add one (§48).
+* **When something goes wrong**: a facade says it in its own words, by
+  its labels: *Total (B5) can't be worked out: 1 divided by 0
+  (#DIV/0!). It's worked out from Interest rate (B1) and Split between
+  (B2): check what's typed there.* It names the cells of the facade you
+  can change. A value that's refused, or a cell that can't be typed
+  into, is said the same way, with what to do. If what's typed is right,
+  whoever made the sheet has to put it right.
+* **Finding the cause in the model**: select the cell. The Inspector
+  shows the model's own message (*In the model*), and *Starts at* goes
+  to the cell where the error started. With Advanced on, or the lock
+  open, hovering the cell and the refusals show the model's side too.
 
 ## 55. The toolbars
 
@@ -9835,7 +11211,8 @@ starting with the name this manual uses for it.
   in, use **Save grid** in the bar above the grid (§6, *Saving grids
   and inserting files*).
 * **Open** (a folder): a saved sheet or an Excel workbook in place of
-  this one.
+  this one. If the file can't be read, RecDep says why, and your sheet
+  stays, with its file and its database.
 * **Compare with a file…** (two pages, ≠ between): another version of
   this sheet, to see what changed, from the older to the newer (§61).
   Nothing on the page changes.
@@ -9979,14 +11356,65 @@ rates.
   site and answers with the header that allows the page. Help's *Web
   requests* has one to copy (a Cloudflare Worker: free, one file). The
   share portfolio's Settings take its address.
-* **In the share portfolio,** every share's symbol is a link,
-  `(opens "$!share!ticker")` on its column: a click picks that share on
-  the share sheet and goes there (Back returns).
+* **In the share portfolio,** a symbol is a link to its share: a
+  click picks it on the share sheet and goes there (Back returns). The
+  shares tab lists the shares, and the trades' symbol is *one of
+  shares' symbol* (§53: a sheet table's records). The share sheet is a
+  block given `symbols`, bound to `shares!symbol`, and its ticker is
+  *one of symbols*, which follows the binding to the shares. So
+  nothing in the sheet says where a symbol opens: it follows. The
+  prices block declares its tables' symbol one of those it's given, by
+  a step (`{:op :type :column :symbol :to :one-of :of "symbols"}`), so
+  its symbols open too. A block given some of a column (`(FILTER
+  shares!symbol (== shares!currency "GBX"))`, London's shares) follows
+  it to that column the same way.
+* **Several accounts and markets.** The share portfolio holds a general
+  account and an ISA (*isa_trades*, a copy of trades), with shares in
+  New York, London, Paris and Frankfurt, each in its own currency:
+  every table with an amount has a `currency` column, and the amount's
+  unit is its row's (`{:from "currency"}`). Prices are a copy of the
+  prices block a market (*US prices*, *london_prices*, *europe_prices*),
+  each given its market's shares, hours and time zone; *all_quotes* and
+  *all_daily_prices* on the home page append the three, and holdings
+  is given both accounts' trades appended. Exchange rates are a table, a
+  row a currency, so a new market's currency is a row, not a block.
+  The three keep their daily prices in one table (below).
+  Performance counts a day only when every share held has a close: a
+  day one market is shut (a bank holiday in London) is left out, not
+  valued without its shares.
+* **Years of prices, in the sheet's database.** The portfolio's prices
+  blocks show how to hold a lot of data: `keep-rows` and `held-rows`
+  (§53) keep every day since *History from* (in Settings) in one table,
+  `daily_prices`, and ask only for the days missing. The sheet reads
+  the last 130 days, and a close a month for the share sheet's *Years*.
+  An earlier *History from* fetches the years before.
+  * **Splits.** A price is kept as it was traded. A second table,
+    `share_splits`, has a row a split: the market, the share, how many
+    shares each became (10 for a ten-for-one, 0.8889 for eight for
+    nine), and the first day at the new price. A price from before a
+    split is divided by it when it's read, and shares bought before one
+    are multiplied, so nothing kept is ever rewritten.
+  * **Where they come from.** Yahoo gives the splits with the prices,
+    and they're kept by themselves, back to *History from*: set it no
+    later than your first trade. Twelve Data's free plan doesn't:
+    type one in *Splits*, on the home page, with its market (US), its
+    symbol, the ratio and then the date. A test on the prices block
+    fails when a price halves or doubles in a day, which is what a
+    missing split looks like.
+* **A stand-in address isn't asked.** A web address whose host ends
+  `.example` or `.invalid` (`your-relay.example`), names no site can
+  have, would never answer, so RecDep doesn't ask it:
+  the cell waits, saying to put the real address in its place, and a
+  recorded answer stays shown, dimmed. **🌐 in the status bar** (*🌐 1
+  address needed*) counts the cells such an address is typed in; a click
+  goes there.
 * **A request for each item.** `(web url {:query {:symbol symbols} :each
   :symbol})` asks once for each value of `:symbol` (a list, or a
   one-column range such as `(UNIQUE (SORT trades!symbol))`). Its value
   is a table, a row per answer, `symbol` first, then the answer's
   fields. All are asked at once, and the cell waits for all of them.
+  `:each [:symbol :start_date]` takes the two side by side, the first
+  symbol with the first date, so each item can have its own dates.
 * **A parameter in the address.** `(web "https://…/chart/{symbol}"
   {:query {:symbol "AAPL" :range "5d"}})` puts the symbol in the path,
   so APIs that take it there work with `:each` too.
@@ -10078,7 +11506,8 @@ from it with `query`, the connection first:
 values, never written into the text. A cell showing a date goes in as
 a date. The rows are laid out as a grid in the cell, read as any grid
 (`(SUM A1!credit_limit)`), exactly as a query of the sheet's own
-database (§53). The first query asks for the proxy's token. RecDep
+database (§53). The first query asks for the proxy's token (but not in
+RecDep opened from a server you sign in to: *People signing in*, below). RecDep
 keeps it in this browser, not in the sheet, so a sheet you pass on
 carries no password and no token. Cancel, and the query says it wasn't
 read; F9 asks again.
@@ -10172,7 +11601,12 @@ which say so:
 * a join to a table of another source.
 
 **In the Data tab.** *Open a URL…* and the database's address
-(`http://127.0.0.1:8787/shop`). It's listed with its tables, as a file
+(`http://127.0.0.1:8787/shop`). If you don't know its name, give the
+proxy's address alone (`http://127.0.0.1:8787`): its databases are listed,
+to click. Once RecDep has your token for a proxy, a formula offers them
+too, after its address: `(connection "http://127.0.0.1:8787/`.
+
+An open database is listed with its tables, as a file
 is, and everything the Data tab does works on it:
 * scroll through a table;
 * *Details + data* for each column's counts, range, spread and
@@ -10204,16 +11638,18 @@ Postgres:
 * queries, written in SQLite's own SQL, with `?` for each value;
 * steps;
 * writing, with Undo and Redo;
-* the Data tab's tables, rows and steps.
+* the Data tab: tables, rows and steps, a column's details, and
+  *Correlations* with a pair's cross-plot. They say what they would of the
+  file itself. On a big table they can take some seconds; other people's
+  queries are answered meanwhile.
 
 Where they differ:
 * a column read through a view is written back to the view's table;
 * a change made by another program is noticed by asking (it can't be
   told), so `:changes :notify` isn't for SQLite;
-* in the Data tab, a column's details and *Correlations* say, under
-  the grid, that they aren't worked out for SQLite there. Open the file
-  itself in the Data tab for them, or promote the rows into the sheet.
-  A filter's list of values and the step builder's previews work.
+* in the Data tab, a column's quartiles are values it holds, where
+  Postgres gives a point between two; and SQLite keeps TRUE and FALSE as 1
+  and 0, so a column of them counts as numbers.
 
 A query that runs past the proxy's time limit (`:limits {:time-ms
 10000}`) is stopped, and the next one is answered as usual.
@@ -10280,6 +11716,453 @@ docker run -d -p 8787:8787 -v /srv/recdep-proxy:/config -e SHOP_DATABASE_URL=pos
 docker run --rm -v /srv/recdep-proxy:/config recdep-proxy node recdep-proxy.js add-user alice shop:write /config/recdep-proxy.edn
 ```
 
+### People signing in
+
+`recdep-proxy` can also serve RecDep itself, to people you've added, who
+sign in to open it. Start with just yourself, on your own machine:
+
+1. **Build** the page and the proxy, in RecDep's source folder (Node 22
+   or later):
+
+   ```bash
+   npm install
+   ```
+
+   ```bash
+   npm run build
+   ```
+
+   ```bash
+   npx shadow-cljs release proxy
+   ```
+
+2. **Make a folder for the server**, anywhere outside RecDep's source.
+   Everything it keeps goes there. Here it's `recdep-server` in your home
+   folder:
+
+   ```bash
+   mkdir -p ~/recdep-server
+   ```
+
+3. **Write its settings** in a file in that folder,
+   `~/recdep-server/recdep-proxy.edn`:
+
+   ```clojure
+   {:listen {:host "127.0.0.1" :port 8787}
+    :auth {:mode :sign-in
+           :address "http://localhost:8787"    ; what people type to reach it
+           :admins ["alice@example.com"]}      ; you: who runs the server
+    :pages "/home/alice/RecDep/public"}        ; RecDep's page, as built
+   ```
+
+   `:pages` is the `public` folder in RecDep's source: write yours in
+   full, from `/` (`~` isn't understood inside the file).
+
+   `:admins` are the administrators, by the email address they sign in
+   with. Put your own in place of Alice's.
+
+4. **Start the server**, and leave it running (Ctrl-C stops it). This and
+   the commands below are run in RecDep's source folder, and each ends
+   with the settings file it's about:
+
+   ```bash
+   node out/recdep-proxy.js serve ~/recdep-server/recdep-proxy.edn
+   ```
+
+5. **Sign in.** In another terminal, make a link, and open the address it
+   prints. The link works once, within 10 minutes:
+
+   ```bash
+   node out/recdep-proxy.js sign-in-link alice@example.com ~/recdep-server/recdep-proxy.edn
+   ```
+
+Signing in brings you to Home, at `http://localhost:8787`: *Open RecDep*
+is there, and the admin pages are the tabs beside it. You stay signed in
+until a week without use, and a month at most. In RecDep the status bar,
+at the foot of the window, says who is signed in, and *Home* goes back
+there, where you sign out. The sheet you were working on stays in that browser unless
+you choose *Sign out and clear this browser*.
+
+**Signing in with Google** instead of a link:
+
+1. In Google's cloud console, make an OAuth client of type *Web
+   application*. Its redirect URI is your `:address` followed by
+   `/sign-in/google/return`: here,
+   `http://localhost:8787/sign-in/google/return`. Google gives you a
+   client ID and a secret.
+   If the console asks who the app is for, choose *External*: *Internal*
+   lets in only accounts of the organisation the project belongs to, and
+   Google tells anyone else that access is blocked. Who gets into RecDep
+   is still up to you: only people you've added (*The admin pages*,
+   below).
+2. Put your client ID in the settings file, in `:auth`, in place of the
+   one here. The line after it stays as it is: it names the environment
+   variable that holds the secret, so the secret itself isn't in the
+   file:
+
+   ```clojure
+    :auth {:mode :sign-in
+           :address "http://localhost:8787"
+           :admins ["alice@example.com"]
+           :google {:client-id "123456789012-abc123def456.apps.googleusercontent.com"
+                    :client-secret {:env "GOOGLE_CLIENT_SECRET"}}}
+   ```
+
+3. Keep the secret in a file of its own that only you can read. This
+   makes the file, and opens it:
+
+   ```bash
+   install -m 600 /dev/null ~/recdep-server/secrets.env && nano ~/recdep-server/secrets.env
+   ```
+
+   Put this one line in it, your secret between the quotes:
+
+   ```bash
+   export GOOGLE_CLIENT_SECRET='your-secret'
+   ```
+
+4. Start the server with it, in each new terminal you start it from:
+
+   ```bash
+   source ~/recdep-server/secrets.env && node out/recdep-proxy.js serve ~/recdep-server/recdep-proxy.edn
+   ```
+
+   The sign-in page now has *Sign in with Google*. If you're signed in
+   already, sign out first to see it, at `http://localhost:8787/sign-in`.
+
+   A terminal keeps the secret it read last. After changing
+   `secrets.env`, use the whole line above to start the server again, not
+   the second half alone. When Google refuses a setting, the server's log
+   says which.
+
+Only people you've added get in, and each is held to the first Google
+account they use. Links still work.
+
+**The admin pages.** They're the tabs beside *Home* at the server's
+address, `http://localhost:8787/`, and only an administrator sees them. In
+RecDep an administrator also sees *Admin* beside their name in the status
+bar. The server's pages follow the light or dark chosen in RecDep's
+toolbar, in that browser.
+
+* **Needs a look** comes first: a database that doesn't answer, someone
+  given a database that's no longer in the settings, someone given an app
+  without a database it uses, anyone refused at sign-in in the last day.
+* **People** lists who may sign in, what they may use, and when they were
+  last seen, a hundred at a time. Type part of an address to find people,
+  and choose to see only those who may open RecDep, may publish, are
+  administrators, have never signed in, or are given an app or a database.
+  To change many at once, tick them (the box at the top ticks the page,
+  then *Tick all* everyone found, on every page), choose the change, and
+  click *Make the change…*: it says what it will do, and to how many,
+  before doing it. To add people, paste their addresses (one a line, or
+  with commas between), choose anything to give them at the same time, and
+  click *Add*. Click someone to see their own page: whether they may open
+  RecDep, how they may use each database, a sign-in link to give them,
+  signing them out everywhere, or removing them. A change is saved as you
+  make it, and counts at once.
+* **Databases** shows each one: whether it answers, its size, whether it
+  may be written, and who uses it. One published from RecDep with an app
+  says who published it and which apps use it, and can be deleted for
+  good once none does.
+* **Blocks** lists those published (*Publishing blocks*, below), with a box
+  to find one by its name or what it does. Open one
+  to go back to an earlier version, or to take it down: it's no longer
+  listed, though copies already placed stay. One taken down can then be
+  deleted for good. Who may publish is a box on each person's page;
+  administrators may.
+* **Apps** lists those published (*Apps*, below), with what each is for,
+  what it uses and how many it's given to, and a box to find one. An app's
+  page names who has it; to give it to more, tick them on *People* and
+  choose *Give the app*, which gives them the databases it uses too. There
+  you can also go back to an earlier version, or take it down: nobody can
+  open it then, its publisher too. One taken down can be deleted for good,
+  and nobody is given it any more.
+
+Two things are done in the settings file, and take effect when you start
+the server again: adding a database, and saying who is an administrator.
+An administrator's own sign-in link is made with the command, as in step 5.
+If someone else changes the same thing while you're looking at it, yours
+isn't done, and the page shows what it is now.
+
+The server's log, in the terminal it runs in, says who changed what and
+when.
+
+**Databases.** Add them to the settings file under `:databases`, written
+as earlier in this chapter, and start the server again:
+
+```clojure
+ :databases {"shop" {:dbms :sqlite :file "shop.db" :mode :write :writable :all}}
+```
+
+A `:file` that doesn't start with `/` is in the settings file's folder.
+
+If you have no database to hand, make this `shop.db` from the example that
+comes with RecDep, an order book with 400 customers, 60 products and 3,000
+orders. In RecDep's folder:
+
+```bash
+node -e 'new (require("node:sqlite").DatabaseSync)(process.argv[1]).exec(require("fs").readFileSync("bench/proxy/orders-lite.sql", "utf8"))' ~/recdep-server/shop.db
+```
+
+Node warns that its SQLite is experimental, which does no harm here. To
+start afresh, stop the server, delete `shop.db` and make it again.
+
+Then say who may use it, yourself too, on the admin pages: *People*, the
+person, and *Read* or *Read and write* beside `shop`.
+
+Or by a command: `shop` to read it, `shop:write` to write it too. Say
+everything they may use, as this replaces what they had:
+
+```bash
+node out/recdep-proxy.js add-user alice@example.com --recdep shop:write ~/recdep-server/recdep-proxy.edn
+```
+
+In RecDep opened from this server, a sheet reads the database as you, by
+its name alone, and there's no token to give:
+
+```clojure
+(connection "shop")
+```
+
+**Which databases are there?** You don't need to know their names:
+* **The Data tab** lists yours, as *On this server: shop (read and write) ·
+  staff (read only)*. Click one to look through its tables. One already
+  open is below, with its tables, not in the list. One that can't be read
+  now says why.
+* **In a formula**, type `(connection "` and they're offered. Tab takes the
+  one marked, or the first.
+
+Only those you've been given are there. To use another, ask whoever runs
+the server.
+
+The Data tab takes the name too, in *Open a URL…*, and its *Promote live*
+writes it.
+
+The name alone means the server RecDep was opened from, so one sheet works
+on every server that has a `shop`. **Mind which one you're on:** a sheet
+tried here on a practice `shop` reads and changes the real one when it's
+opened from the server that has that. The question below gives the
+server's address. For a database of one server only, wherever the sheet is
+opened, give `connection` the whole address. RecDep opened from somewhere
+else, as from GitHub Pages, has no such server, and the query says so.
+
+**A sheet's database on the server.** A sheet saved as a `.recdb` keeps
+its tables in this browser, for you alone. For a sheet that others use
+too, an app, its tables have to be on the server. In the Data tab, *This
+sheet's database* picks one of the server's in place of its own. Then
+everything in the sheet that names no database, its queries, buttons and
+the ▾ of a table's rows, uses that one, and nothing else in the sheet
+changes. Picking *its own, in this browser* goes back. Rows a sheet keeps
+(`keep-rows`) need its own database, and say so.
+
+To move the order book's tables there, give the server a copy of its file
+(`order-book.recdb` is a SQLite database) in its settings file, writable:
+
+```clojure
+"orders" {:dbms :sqlite :file "/srv/recdep/orders.db" :mode :write :writable :all}
+```
+
+then give people `orders:write`, open the order book in RecDep on the
+server, and pick `orders` in the Data tab.
+
+To try it with the example, name a cell `shop` and put the connection in
+it. In another cell, this lists the 80 customers in York:
+
+```clojure
+(query shop "select id, name, city from customers where city = 'York' order by name")
+```
+
+Whether you are asked first depends on where the sheet came from:
+
+* **A sheet you made in this browser** just reads it.
+* **Any other sheet** asks first: *This sheet wants to use shop, a database
+  on this server (http://localhost:8787)…*. It
+  would read whatever you may, and could send it anywhere, so allow it
+  only if you know where the sheet comes from. You're asked once for each
+  sheet, and again if its file was changed somewhere else, or if it wants
+  another database. Your own sheet asks once on another computer.
+* **Refuse**, and nothing is read; the cell says so, and F9 asks again.
+
+What you put into a sheet of yours (a grid inserted from a file, cells
+pasted, a block) counts as yours, and isn't asked about. The exception is a
+block someone else published to the server (*Publishing blocks*, below).
+
+If you're signed out while you work, the sheet stays as it is. The status
+bar says *Signed out: sign in*, and cells that ask the database say why
+they can't. Click it, sign in, and come back to RecDep's tab: the queries
+are asked again by themselves.
+
+**Publishing blocks.** A block you've built can be published to the
+server, for everyone who may open RecDep there to place in their sheets.
+
+1. Build it, in a sheet of its own or as a grid in a cell. Have each input
+   say what it takes (§6). For a grid in a cell, tick *Self-contained* in
+   the Inspector.
+2. In the toolbar, *Publish ▾*: *This sheet as a block…* for a sheet of
+   its own; for a grid in a cell, select the cell (or one inside it) and
+   choose *Grid … as a block…*. If there's no *Publish ▾*, you haven't
+   been given the right: ask whoever runs the server.
+3. Give it a name. Its cell needs none.
+4. It says what the block asks of the web, which of the server's databases
+   it names, and what it replaces. **What's written in the block goes with
+   it**, so check that it holds nothing private. A sheet published whole takes every
+   cell and grid in it, but leaves its scenarios behind.
+
+It's there at once, in the Shelf tab under *Blocks on this server*, with
+your address beside it. To change it, publish it again: that's a new
+version, and copies already placed stay as they are. A name belongs to
+whoever used it first, so over someone else's you're asked to give yours
+another.
+
+To use one, pick it in the Shelf tab, as with any block. **Someone else's
+block works as you**: it can read what your sheet may. So after you place
+one, the sheet asks again before it uses a database, even a sheet you made:
+*This sheet now holds prices, a block bob@example.com published…*. Allow it
+if you trust who published it. You're asked once for each publisher in each
+sheet, and not at all in a sheet that uses no database. Copy that part of
+the sheet into another, or put it on your shelf, and you're asked there
+too. Whatever you give a block as an input it can also send to a website,
+and you aren't asked about that: the list says which sites it names.
+
+*From the command line*, sign in once, with a link from the admin pages (or
+from `sign-in-link`):
+
+```bash
+node out/recdep.js sign-in 'http://localhost:8787/sign-in#link=…'
+```
+
+Then list the server's blocks, publish one from a sheet, or place one:
+
+```bash
+node out/recdep.js library http://localhost:8787
+```
+
+```bash
+node out/recdep.js library http://localhost:8787 --from sheet.redn --only prices
+```
+
+A sheet that is itself the block is published whole, under the name you give:
+
+```bash
+node out/recdep.js library http://localhost:8787 --from prices.redn --as prices
+```
+
+```bash
+node out/recdep.js place sheet.redn prices B8 --library http://localhost:8787
+```
+
+Being signed in this way lets the command line read the server's blocks, and
+publish yours and your apps (*Apps*, below), and nothing else. It lasts a month at most, then needs
+another link.
+
+**Apps.** A sheet with a facade (§54) can be published to the server as an
+app, at its own address, for the people an administrator gives it to: they
+see its facade and nothing of RecDep around it, one bar with its name, Undo
+and Redo, and who is signed in, and under it the line where what they type
+goes. Right-clicking a cell offers only cutting, copying, pasting, filling
+and clearing, and a sheet's tab only goes to that sheet. Its grids are used
+where its pages show them: they aren't gone into, moved or resized. Its tables are one of the server's databases, so everyone using it
+shares them. Build it with the tables in the sheet's own database, a
+`.recdb`, and publishing puts a copy of them on the server; or choose one
+of the server's in the Data tab first (*A sheet's database on the server*
+above).
+
+1. Open the sheet in RecDep on the server. In the toolbar, *Publish ▾* →
+   *This sheet as an app…*. If there's no *Publish ▾*, you haven't been
+   given the right to publish: ask whoever runs the server.
+2. Give it a name: small letters, digits and `-`. It's part of its
+   address, `/apps/orders/`.
+3. If its tables are the sheet's own, say which of the server's databases
+   is to hold them. A new name puts a copy of them there, a database of
+   its own, which you may read and write; yours stay in your browser, to
+   go on with. One there already is used as it is, and nothing is sent:
+   publishing the app again offers the one it used, so what its users
+   wrote there stays.
+4. Say which of its databases it writes. Whoever is given the app is given
+   those to read and write, and the others to read.
+5. It says where it will open, what it uses, a copy of its tables going
+   to the server, and what to know first: tests that fail (its users don't
+   see tests), functions of your My library (a copy goes with it). Click
+   OK.
+
+A change to its tables' shape made in your copy (a column, a table) isn't
+made in the server's: change that database there too, or publish under a
+new database name, which starts it again from yours.
+
+Refused, saying what to do: a sheet without a facade, a `connection` whose
+name a formula works out (write it out, `(connection "orders")`), another
+server's database. Published, it opens for you and the administrators;
+then an administrator gives it to people on the admin pages, *People*, which
+gives them the databases it uses too. Publishing it again with a change is
+a new version: anyone who opens it after gets that one. From the command
+line, signed in as for blocks:
+
+```bash
+node out/recdep.js app http://localhost:8787 --from order-book.redn --as orders --writes orders
+```
+
+A `.recdb` puts its tables on the server first, as the database
+`--database` names (as step 3; the version there's when it's left out):
+
+```bash
+node out/recdep.js app http://localhost:8787 --from order-book.recdb --as orders --database orders-data --writes orders-data
+```
+
+On the server's machine, the same can be done without RecDep, but its
+`connection`s aren't read there, only the database chosen in the Data tab
+(the `.recdb` itself will do: only its sheet is used, not the tables in
+it), and giving it gives no database:
+
+```bash
+node out/recdep-proxy.js add-app orders order-book.redn --writes orders ~/recdep-server/recdep-proxy.edn
+```
+
+```bash
+node out/recdep-proxy.js add-user clerk@example.com --app orders orders:write ~/recdep-server/recdep-proxy.edn
+```
+
+To anyone not given it, the app's address isn't there. Each opening starts
+as it was put there; what's typed into the sheet is kept while that tab is
+open (a reload, Back) and goes when it's closed, while what it writes to
+its database stays, as any change there does. An app doesn't touch the
+sheet you have in RecDep in the same browser, nor My library.
+
+**Home.** Signing in brings everyone to Home, at the server's address,
+`/`: their apps, each a tile with what it's for (those they're given,
+those they published, and every one for an administrator; with many, a box
+finds one), RecDep for those who may open it, and who is signed in, with
+the ways to sign out. An administrator sees the admin pages as tabs beside
+it. RecDep's status bar and an app's bar link to it (*Home*).
+
+**What it's for.** An app's description is the note on its sheet's top
+cell. Publishing one without asks for it, and keeps it on the sheet; from
+the command line, give it with `--about "…"`.
+
+The app uses only the databases its sheet names; anyone it's given to has
+to be given those too. Someone who isn't sees, in each cell that needed
+it, that they haven't been given it and who gives it.
+
+**Other people.** Add each on the admin pages, or with `add-user`. Changing
+what someone may use counts at once, and so does removing them
+(`remove-user`), which signs them out everywhere; `users` lists who may use
+what. For anyone to reach the
+server from another machine, its `:address` has to start with `https://`,
+and `:listen` needs a `:tls`, as under *HTTPS* above: the cookie that
+keeps people signed in is sent over nothing else.
+
+**What's in the folder.** You write the settings; the server and its
+commands write the rest, but for the secret:
+
+| In `~/recdep-server` | What it is |
+|---|---|
+| `recdep-proxy.edn` | the settings |
+| `secrets.env` | Google's secret, if you use it: yours to write too |
+| `recdep-proxy-users.edn` | who may sign in, and what they may use |
+| `recdep-proxy-sessions.edn` | who is signed in, when each was last seen, and their Google account; delete it, with the server stopped, to sign everyone out |
+| `recdep-proxy-links/` | the links not used yet |
+| `recdep-proxy-blocks/` | the blocks published, with their last 20 versions |
+| `recdep-proxy-apps/` | the apps, with their last 20 versions |
+
 ## 58. Calculations compiled to functions
 
 A block is worth its grid while there's something to see inside it.
@@ -10311,7 +12194,8 @@ the cells between them.
     on the way and what it's bound to (`{:growth price_growth}` offers
     price_growth): tick the ones the
     function takes (the Scenarios tab's inputs come ticked); the rest
-    are **fixed**, written into the function as they are now. Ticked
+    are **fixed**, written into the function as they are now. A table
+    read whole is offered too (*Tables*, below). Ticked
     ones are listed first, under *Ticked*, so they're never hunted for
     again. However many there are (a sum over hundreds of cells offers
     hundreds), find the ones you mean:
@@ -10360,6 +12244,23 @@ the cells between them.
     whatever read it, `risk!p80`, `risk!drawn_plan!finish`, reads the
     same value from the function's outputs. The cell works out all of
     them: one that fails makes the cell, and what reads it, an error.
+* **Tables.** A fixed table is copied into the function: the file then
+  holds it twice, and the function goes out of date when it changes. So
+  the tab, above the code, names the tables it copies (and any other
+  value over 1,000 characters), the biggest first, with their sizes.
+  Leave them if that's what you want, or pass them in each call: tick
+  the table as an input and untick its *default* (a default is a copy
+  too), then give it in the call,
+  `(work_done_fn {:tasks tasks} :work_done)`. It works on the table as
+  it is then, or on any other table like it.
+  * A table can't be an input if a formula also reads its cells by
+    themselves (`tasks!work`): they'd stay as they are whichever table
+    is given. Read the whole table there, or put the calculation in a
+    block with the table as its input, where `tasks!work` reads the
+    column of the table it's given, and compile the block. It can't be
+    one either if a cell in it is worked out from another input: tick
+    one of the two.
+  * A table inside a block is passed by making it an input of the block.
 * **Using it.** `(loan {:rate 0.03})` gives every output by name,
   `{:payment 359.37}`; `(loan {:rate 0.03} :payment)` one of them; an
   input left out takes its value from when it was compiled.
@@ -10420,15 +12321,79 @@ the cells between them.
   simulation gives the sheet's very runs. A formula calling a function
   that draws is drawn afresh in the sheet's own simulations too.
   `(simulate x runs)` is compiled when it's a cell's whole formula.
-* **Changing it.** A function keeps no addresses of the sheet it was
-  compiled in: a scratch sheet's cells don't outlive it. To compile
-  cells again, select them and compile under the same name: it replaces
-  the earlier compilation. One compiled from a block has, in the Library
-  tab, **Compile again** (the block, on the sheet by its name) and **Its
-  grid** (the shelf, where its block is kept, to place, change and
-  compile again).
+* **Spills and tables that formulas make** are as long as the
+  function's inputs make them. Read room for them to grow, `E2:E9`
+  below a spill, and the cells it fills then are counted. In a table, a
+  column by its heading is found by it, and a cell the table doesn't
+  have is `#REF`, as on the sheet. In two cases the function fails,
+  saying why, where the sheet may still give an answer: when a spill
+  whose cells it reads would run into another cell, and when a cell that
+  was one value as it was compiled spills. For the second, set the
+  inputs so that it spills, and compile it again. A formula that reads an empty cell that either of two
+  spills could reach isn't compiled, nor one that reads to an edge of a
+  grid that can move.
+* **A block it calls**, `(call blk {:x n} :out)`, is compiled with it.
+  An input the call leaves out has the value it had when compiled. If
+  that input is bound to something that depends on the function's
+  inputs (`blk` placed as `{:y n}`), that value would be wrong for other
+  inputs, so it isn't compiled until the call gives it:
+  `(call blk {:x n :y n} :out)`. The call can give only the block's
+  inputs, the cells of its margin, and read only its named cells, one
+  at a time.
+* **When the sheet changes.** A function is a copy of the cells it was
+  compiled from. For one in **this sheet's library**, the sheet remembers
+  which cells those were, wherever they move. When something that could
+  change its answers has changed, each formula using it is marked
+  as a likely mistake (§26), saying what: *uses total_fn, which is out
+  of date: since it was compiled, discount (B2)'s value changed*. If no
+  formula uses it, its output is marked.
+  * *What counts:* a formula or a fixed value it's worked out from; a
+    row added to a table or a range it reads, or a column to a table it
+    reads whole; a function of a library it uses; a unit, and the
+    definitions of your own units; a block it calls; an input or output
+    gone, or an input that's a formula now. A cell that draws from a
+    distribution counts when it's moved, as it then draws other numbers.
+  * *What doesn't:* a ticked input's value; rows and columns inserted
+    elsewhere, cells moved or renamed; number formats, colours,
+    comments, layout and documentation. (A date or percentage format
+    given to an input or output doesn't either: compile it afresh if it
+    now holds something else.)
+  * **Compile again**, beside the mark in the Inspector, or in the
+    Library tab, compiles it from the same cells as they are now: the
+    same name, inputs and defaults. An input left out of a call keeps
+    the value it had, even if the sheet's has changed since, and you're
+    told: *growth is still 0.03 when it isn't given (0.05 on the sheet
+    now)*. New values it's worked out from are fixed, and you're told
+    of those too: *new: tax_rate (C4) is fixed at 0.2*; to make one an
+    input, compile the outputs afresh with it ticked.
+  * It's **refused, saying why,** where the function might no longer
+    mean the same: an input or output is gone, has another name or
+    label, or measures something else; an input is now worked out by a
+    formula, or its outputs no longer depend on it. Then compile it
+    afresh under its name, choosing its inputs, and look at the formulas
+    that use it.
+  * The mark can't be ignored, as later changes would go unseen. To keep
+    a function as it is on purpose, move it to My library (the Library
+    tab's *Move to My library*): functions there are never marked, nor
+    those compiled into it.
+* **Changing it.** A function in My library remembers no cells: to
+  compile it again, select them and compile under the same name, which
+  replaces the earlier compilation. One compiled from a block has, in
+  the Library tab, **Compile again** (the block, on the sheet by its
+  name) and **Its grid** (the shelf, where its block is kept, to place,
+  change and compile again).
   You can also edit its code by hand, as any function's; compiling again
   over a change made by hand asks first, since it replaces it.
+* **An older function.** Faults fixed on 30 November 2026 made some
+  compiled functions give wrong numbers: one given a table could work on
+  the table it was compiled with instead, and one that read a spill
+  could miss the cells it grew into. If the sheet remembers what a
+  function was compiled from, it's marked as out of date where this
+  matters. Otherwise (it's in My library, or was compiled before sheets
+  remembered) nobody can tell, so it's marked wherever it's used until
+  you compile it again. That goes for functions from other sheets too.
+  If its block isn't on the sheet any more, place it from the shelf, or
+  find it in an older version of the file.
 * **What can't be compiled**, each saying why: cells that wait for a
   database or a web request; a cell calling the function being compiled
   (one where you tried it: compiled, it would call itself); a formula
@@ -10440,13 +12405,15 @@ the cells between them.
   input* turns it into an input); `compare-scenarios`, and `simulate`
   inside a larger formula. A cell reading a table by position
   (`t!B2`) reads whatever is at that place in the table each time, as
-  the sheet does: read it by column (`t!z`) when its rows can change.
+  the sheet does, and fails when there's nothing there: read it by
+  column (`t!z`) when its rows can change.
 * A compiled function runs a small calculation about ten times faster
   than calling its block: the tour's loan, about 5 µs a call against 55.
   A block whose time is its own work gains little: the Schedule risk
   block's run, 2.7 ms compiled against about 3.
 * When it fails, the error says what failed, not yet in which of its
-  cells: Compile again opens the cells, where the sheet says which.
+  cells: look at the cells it was compiled from, where the sheet says
+  which.
 
 ### From the command line
 
@@ -10465,7 +12432,10 @@ choices, and says what the tab would say:
 * `cell=name` names a cell the sheet doesn't name, in the function only
   (`--inputs B2=rate`); the sheet's cell isn't renamed.
 * `--required rate`: those inputs have no default (the tab's *default*
-  unticked): leaving one out of a call is refused, saying so.
+  unticked): leaving one out of a call is refused, saying so. A table
+  needs it to be passed, not copied (*Tables*, above):
+  `--inputs tasks --required tasks`. What's copied is said, as on the
+  tab.
 * `--name`: the function's name (without it, the first output's with
   `_fn`, or the block's); `--about "…"`: the first line of its
   documentation.
@@ -10487,6 +12457,12 @@ choices, and says what the tab would say:
   that name written by hand. The inputs with no default are listed.
 * `--dry-run` says what it would write, the code too, and writes
   nothing; `--why "…"` records why, as `apply` does.
+* **`compile sheet.redn --again total_fn`** compiles a function of the
+  sheet's library again, as *Compile again* does (*When the sheet
+  changes*, above): the same cells as they are now, the same inputs and
+  defaults, so it takes none of the choices above but `--overwrite`,
+  `--dry-run`, `--why` and `--who`. `check` says when a function is out
+  of date, what changed, and this command.
 
 Then `(what-if total_fn :rate [0.02 0.04] :total)` sweeps it, as it
 sweeps a block, without touching the cells it came from.
@@ -10509,20 +12485,22 @@ Then, with Node:
   work*), a table said to be (`:is`) what no concept is, invalid values, units warnings, cycles
   that didn't settle, the formula checks by kind (likely mistakes
   first, then clarity, structure and conventions), and the tests, each
-  failing one with its message. Then the top grid's named cells with
+  failing one with its message, and how many of the sheet's formulas the
+  tests cover (§27; `--all` lists those they don't, which is
+  information: the exit code doesn't change). Then the top grid's named cells with
   their values, as they show. Every place is named as the status bar
   names it, the address beside: `rate (B5)`, `tasks!D4 (B23!D4)`. A long
   list stops at 20 cells a kind; `--all` lists them all.
 * `node out/recdep.js eval sheet.edn 'holdings!positions'` gives one
   value: a path from the top grid, as the name box takes it (names or
-  addresses, `!` between steps, `$!` optional), or an expression, worked out as a formula in a cell
+  addresses, `!` between steps, `$!` optional; a block's input,
+  `share!symbols`, as given or its own), or an expression, worked out as a formula in a cell
   of the top grid would be: `'(SUM tasks!work)'` prints `79 d`, with its
-  unit, a date with its date (`46490 (13 Apr 2027)`), a unit at odds
-  with its warning, a `query` its rows from the sheet's database, a test
+  unit, a date as a date (`2027-04-13`), a unit at odds as its error, a `query` its rows from the sheet's database, a test
   ✓ or ✗ and why. Nothing is kept. A column by its path, `tasks!work`,
   shows its cells as they show, each in its own unit (`(40 L, 1.5 kg)`),
-  and says what a formula's code sees of it: rows of one cell, numbers
-  in base units, `(cells tasks!work)` its values.
+  and says what a formula's code sees of it: rows of one cell, each
+  value with its unit, `(cells tasks!work)` its values.
 * A name that isn't there is answered as the cell's hover answers it,
   with what it likely meant (*did you mean total?*, `items is a cell
   of $, the top grid: write $!items!item`); a bare name that's inside a
@@ -10533,6 +12511,79 @@ Then, with Node:
   refused as there (*must be a number*); then what it changed, as
   `apply` says it, and the sheet saved (`--dry-run`: said, nothing
   saved). So a facade can be tried without the page.
+* `node out/recdep.js trace sheet.edn total` runs a cell's formula again
+  and prints each part with the value it gave, as *Step through* shows
+  it (§31): a `let`'s names, the branch that wasn't taken, and where it
+  failed or an error value was made, and why. Beside a reference it says
+  which cell or cells it reads, by name and address, and what the cell
+  shows when that says more: `price → 120 $   [price (A5), shown $120]`.
+  Under the formula is the same *in words* (§60).
+  When the fault is in a cell
+  it reads, trace that one. A part that calls a function of a library
+  has a number: `--into 4` goes inside that call, and `--into 4,2` into
+  one inside it.
+* `node out/recdep.js trace sheet.edn total --depth 1` prints why the
+  cell is what it is, as a tree across cells, as Trace starts with on
+  the page (§31, *Why is this number*). Each reference in a formula is
+  written with its name and value: `gross_total (B5) 16.2 GBP =
+  «net_total 13.5 GBP»*(1+«vat_rate 20%»)`. `--depth 0` is what the page
+  first shows, `1` opens each ▸ once, and so on. A cell is opened once:
+  after that it says *(opened above)*. With a sheet's database (a
+  `.recdb`, or `--db`), a query's steps are asked of it. Like `trace`,
+  it exits 1 for an error or when there's nothing to explain.
+* `node out/recdep.js eval sheet.edn --after-step 2 plan` prints the
+  table a steps formula gives after its first two steps, as clicking a
+  step shows it (§43): `0` is the table as it comes in. A formula with
+  several lists of steps takes `--call 2` for the second; a query's steps
+  and those written straight over it are one, numbered through. A query's steps
+  are asked of the sheet's database (a `.recdb`, or with `--db`).
+* `node out/recdep.js record-case sheet.edn loan --inputs rate
+  --outputs total --name "at 5%"` records a test case of a grid from its
+  values now, as *+ Record a case* does (§27): its inputs' values, and
+  what it gives with them, written as an `assert-case` cell in its tests
+  grid (made if it has none) and printed. Without `--inputs` or
+  `--outputs` it takes the grid's named ones; `--inputs ""` takes none.
+  Each is a name in the grid or an address; `$` is the top grid. Change
+  an input of the case to test another, or break what it checks once, to
+  see it fail.
+* `node out/recdep.js scenario sheet.edn` lists the sheet's scenarios
+  (§32) with their values, ● the one the inputs hold now. `scenario
+  sheet.edn add "as it is"` adds one of the values now, and `scenario
+  sheet.edn show low` types one's values into the inputs, as *Show*
+  does. A value that isn't one its input can hold is refused, naming the
+  scenario and the input, and nothing is typed. With `--dry-run`, `show`
+  says what a scenario would change and saves nothing.
+* `node out/recdep.js op sheet.edn '[:insert-lines {:grid "orders"
+  :axis :rows :at 5 :n 2}]'` makes one of the page's edits by its name
+  (*Edits by name*, below).
+* `node out/recdep.js insert sheet.edn B2 orders.csv` puts a file into a
+  cell as a grid, as Insert does on the page: a CSV file (or one
+  separated by tabs or semicolons), an Excel workbook (`.xlsx`,
+  `.xlsm`), or a saved sheet's grid. It says what it read as values, and
+  what it kept as text (as Insert does, §6). `--as-text` keeps
+  every field as it's written, to clean it up in formulas. Over a cell
+  that holds something it's refused, until you say `--confirmed`.
+  `--dry-run` says it all and saves nothing.
+* `node out/recdep.js insert sheet.edn B2 shop.sqlite --table products
+  --steps '[{:op :filter :column "category" :test := :value "Nuts"}]'`
+  promotes a table of a SQLite file, as *Promote ▸* does in the Data
+  tab: the table after the steps (written as a query's steps are, or in
+  a file) becomes a grid, row 1 its headers, and keeps its recipe. A
+  CSV file (its table is its name, `--table orders` for `orders.csv`),
+  an Excel workbook (a table for each sheet) or a DuckDB file (with its
+  `.wal` beside it, if there is one) is promoted the same way, read as
+  the Data tab reads it. `--csv '{:header "no" :sep ";" :skip 2}'`
+  reads a CSV as the Data tab's choices for it do, and Refresh reads it
+  so again.
+  `node out/recdep.js refresh sheet.edn B2` runs that recipe again on
+  the file as it is now, as *Refresh* does: the file beside the sheet,
+  or the one `--from shop.sqlite` names. If values were typed over the
+  data, or a column formulas read is gone, it says so and asks first:
+  `--confirmed` answers yes. A grid promoted on the page refreshes in
+  the runner, and the other way round, a grid promoted from a grid of
+  the sheet too (its values as they are now). The first CSV, Excel or
+  DuckDB file a command reads takes about a second more: DuckDB is
+  loaded for it.
 * `node out/recdep.js compile sheet.edn --outputs total --inputs rate`
   compiles cells (or a block) to a function, as the Compile tab does
   (§58, *From the command line*).
@@ -10544,6 +12595,29 @@ Then, with Node:
   `--wire amount=B2` (again for each). When a different version of its
   name is already in scope it asks, as the page does: `--choice shelf`
   makes that one the shelf's, `--choice local` uses it as it is.
+* `node out/recdep.js place sheet.edn prices B8 --library
+  public/blocks/index.edn --wire symbols=shares!symbol` places a block
+  from a library of blocks (the Shelf's *Block library* is
+  `public/blocks`) as a copy keeping its name, its inputs wired as a
+  template's. `node out/recdep.js library public/blocks/index.edn`
+  lists a library's blocks: what each takes and gives, and the sites it
+  asks with its own inputs, read from its files (it says when the index
+  is out of date). `library my-blocks/index.edn --from sheet.redn`
+  writes the self-contained blocks of a sheet's top grid (or of the grid
+  named after it) as a library: a file each, its inputs unbound, and
+  added to the index, its other blocks staying, so several sheets'
+  blocks make one library; with `--as prices`, the sheet itself (or the
+  grid named after it) is written as one block of that name; `library my-blocks/index.edn a.redn b.redn`
+  writes the index of block files already in the folder, and of those
+  alone. A library can also be at a web address: any to read, and a
+  server's to publish to (§57, *Publishing blocks*).
+* `node out/recdep.js app http://localhost:8787 --from order-book.redn
+  --as orders --writes orders` publishes a sheet with a facade to a
+  server you're signed in to as an app, as the page does (§57, *Apps*):
+  what it uses is worked out from the sheet, and `--writes` says which of
+  its databases it writes (the version there's, when left out). From a
+  `.recdb`, `--database <name>` says which of the server's databases is
+  to hold its tables: a new name puts a copy there.
 * `node out/recdep.js show sheet.edn tasks` shows a grid as text, each
   cell as it shows on the page (number formats and units applied, as
   copying it gives), its columns lettered and rows numbered; `$` (the
@@ -10551,9 +12625,10 @@ Then, with Node:
   long text is cut at 40 characters.
 
 `--time` adds how long each part took. The exit code is 0 when the
-sheet works, 1 when a cell shows an error, a library doesn't load or a
-test fails (formula checks don't count), and 2 when the file or the
-command can't be used, with why.
+sheet works, 1 when a cell shows an error, a library doesn't load, a
+test fails or a merge's conflicts are left (§62; formula checks don't
+count), and 2 when the file or the command can't be used, with why.
+`merge` has its own (below).
 
 What it can't do, since there's no page:
 
@@ -10586,24 +12661,50 @@ one, without the page:
   does; `reference query` gives one in full.
 * `node out/recdep.js describe sheet.edn` writes the sheet as what it
   is: each grid as rows of cells, each cell what you'd type into it
-  (`"Holdings"`, `40`, `"(SUM holdings!qty)"`), with its name, format and
-  other settings where it has them, and the grids inside it by name.
-  `describe sheet.edn holdings` writes one grid, in a form `apply` takes
+  (`"Holdings"`, `40`, `(SUM holdings!qty)`), with its name, format and
+  other settings where it has them. Every grid with a name is listed
+  under `:grids` by its path, one after another: `"holdings"`, then
+  `"holdings!positions"`, the positions grid in it.
+  `describe sheet.edn holdings` writes one grid and those in it, in a form `apply` takes
   as it is (`describe sheet.edn _tests` a grid's tests, in its margin;
   `describe sheet.edn $` the top grid alone, the grids in it named but
-  not described, so they're kept as they are). `--rows 50` stops each grid after 50 rows (a table after 50
+  not described, so they're kept as they are). It leaves out what
+  nobody edits and `apply` keeps: the size and headings of a grid a
+  formula makes, recorded web answers, and what compiled functions were
+  compiled from. `--full` writes those too: use it when the description
+  is to be loaded as a new sheet. `--rows 50` stops each grid after 50 rows (a table after 50
   records), to read a big sheet's shape; what's cut short can't be
   applied.
 * `node out/recdep.js apply sheet.edn change.edn --why "…"` makes the
   sheet what the description in `change.edn` says, and saves it to the
   same file (`--dry-run`: what it would change and say, the file left
-  as it is). A grid it gives is replaced whole by what it says, but for
+  as it is). Formulas in it are written as they are on the sheet, with
+  no quotes round them, over as many lines as you like and with comments
+  (`; …`); an Excel formula goes in quotes (`"=SUM(A1:A9)"`). A bracket
+  left out is reported with the line its formula is on. A grid it gives is replaced whole by what it says, but for
   the settings it doesn't mention (its rules, protection, frozen rows,
   widths, library, its headings row, its totals row, self-contained,
   and the top grid's scenarios), which stay; a setting given empty
-  (`:formats []`, `:headers false`, `:scenarios nil`) removes it. A grid
-  it doesn't give is left as it is. A grid given its settings alone
-  (its rules, frozen rows, widths) keeps its rows. Given alone,
+  (`:formats []`, `:headers false`, `:scenarios nil`) removes it (but
+  `:advanced false`, which shows the facade's sheets alone, sets it, and
+  `true` removes it). When `change.edn` is the sheet's whole description,
+  as `describe sheet.edn` writes it, edited, a line you took out is taken
+  out of the sheet: a grid's rules, its widths, its protection, a block's
+  inputs. The answer names each rule, input and scenario taken out, put
+  in or changed, and the other settings that changed, in case you didn't
+  mean it: *Rules of orders (B3) taken out: {:column "qty", :kind
+  :integer}*, which you can paste back. (A description says it's whole on its first line,
+  `:recdep/description`.) A grid
+  it doesn't give is left as it is, and said when the rest are described.
+  A grid for a formula to make may be put in a cell with its formula
+  alone, `{:grid "by_item" :type (steps …)}`, or with its rules too,
+  under `:grids`. A grid given its settings alone
+  (its rules, frozen rows, widths) keeps its rows. One rule may say all
+  of a column, `{:column "qty" :kind :integer :unit "kg" :format "0"
+  :protect true}`: the sheet keeps it as the rules the Rules tab shows,
+  what the column holds, how it looks and its protection. A look that
+  depends on the value (`:when`) is a rule of its own. `:unique true`
+  says the column holds each value once. Given alone,
   `:headers true` makes row 1 its headings and gives its columns their
   kinds, as *Use row 1 as headers* does; `:totals true` adds a totals
   row, and `false` takes it away, as *Totals row* does; and
@@ -10611,7 +12712,10 @@ one, without the page:
   scenarios are given at the top of the description, `:scenarios
   {:inputs ["rate"] :sets [{:name "low" :values ["0.01"]}]}`, and checked
   as the Scenarios tab checks them: a value its input couldn't hold, or
-  a blank, is refused, naming the scenario and the input. A tests grid given
+  a blank, is refused, naming the scenario and the input. To rename a grid,
+  change its name in the cell that holds it: what reads it follows, and
+  its paths under `:grids` are read by the new name whether you change
+  them or not. A tests grid given
   for a grid that has none is made, as *+ Tests grid* makes one. It can
   also give a cell by its path (one just below a grid grows it, and
   so does a run of them, row after row; one
@@ -10620,27 +12724,159 @@ one, without the page:
   once), and what to remove. A grid's inputs are matched by name, so
   giving them in another order changes nothing. `-` instead of a file
   reads it from what's piped in. `--who` says who made the change (the
-  runner otherwise); `:lock-open true` in the description applies it as
-  `--lock-open` does.
+  runner otherwise).
 
   The first line says what was done (a grid grown or resized, with its
   sizes), or *Not applied, nothing written* and why, with what to do; a
   rule it added that an earlier one outranks is said not to be in
-  effect. Then what the change did to the sheet's outputs, its tests and
+  effect, as is a unit rule over cells with a unit of their own (a
+  cell's own unit outranks every rule). Then what the change did to the sheet's outputs, its tests and
   its errors, how many cells show differently in each grid below the top
   one, and what `check` says of the sheet now. Nothing is written when
   there was nothing to change.
 
   It changes a sheet as typing it on the page would: each cell's text is
   read as typing reads it (a date, a percentage, an Excel formula), a
-  retyped heading takes the formulas naming its column along, and a
-  protected grid isn't changed while its lock is closed (`--lock-open`
-  changes it as with the lock above the grid open). A formula that read
+  retyped heading takes the formulas naming its column along, and so
+  does a cell given another name (below). A formula that read
   a cell by its address, when that cell moved (a row inserted above it),
   is refused, naming it: write the new address, or name the cell and
-  read it by name. A unit that isn't one (`day`) is refused, saying
-  RecDep's (`d`). A record added to a table gets the formulas its other
-  records all hold (a worked-out column), as Excel's tables do.
+  read it by name. A formula that reads its own row by the headings
+  (`@qty`) needs no change when columns are put in or moved. If you
+  rename a heading and not its formulas, they read it by its new name,
+  and the answer says so; if it isn't clear which column that is (one
+  was put in beside it, say), it's refused, and the formulas need the
+  new name. What a grid keeps by position goes with its cells:
+  put a column first, and a rule on `B2:Bde`, the widths, what a check
+  reads (`$Au0`) and a scenario's input move with it, as they do when
+  it's inserted on the page, and the answer says so. A rule you changed
+  yourself is as you wrote it. A unit that isn't one (`day`) is refused, saying
+  RecDep's (`d`). A record added to a table, among its `:rows` or by
+  its key (`:table {:upsert […]}`), gets the formulas the table's other
+  records all hold (a worked-out column), as Excel's tables do: among the
+  rows, when it stops before that column. `(* B3 C3)` is filled down, so it
+  reads the new record's row. The answer says what was filled in, and
+  which cell of a new record is left blank where the others have a
+  formula. `load` does
+  the same. To leave such a cell blank, write `nil` for it, as `describe`
+  does.
+
+### Edits by name
+
+A description says what the sheet is, so it can't say that something
+moved. `op` makes the edits the page makes, by name, with what the page
+does for each: the references that follow, the checks, the refusals.
+
+* `node out/recdep.js op sheet.edn '[:insert-lines {:grid "orders"
+  :axis :rows :at 5 :n 2}]'` puts two rows before row 5 of `orders`, as
+  Insert does: every formula reading a cell that moved reads it where it
+  is now. `:delete-lines` deletes them the same way.
+* `[:paste {:range "D2" :from "B2:B9" :cut? true}]` moves cells, as Cut
+  and Paste do (a copy without `:cut?`; `:mode :values`, `:formulas`,
+  `:formats` or `:link` as Paste special). `[:set-kind {:where {:grid
+  "orders" :col "qty"} :kind :text}]` is *Column holds ▸*: what was typed
+  in the column is converted. `[:move-test {:at "B6"}]` moves a test
+  into its grid's tests grid, what it reads written from there.
+  `[:put-rule {:grid "orders" :at :new :rule
+  {…}}]` adds one rule, or replaces one by its place in the list.
+* `node out/recdep.js reference operations` lists every one, with what
+  each takes.
+* A cell, a grid or cells are written as a reference writes them, from
+  the top grid, in quotes: `"rate"`, `"orders!B5"`, `"orders"`, `"$"`,
+  `"orders!A2:C9"`, a column `"orders!qty"` or `"orders!B:B"`. A row is
+  its number as the sheet shows it, from 1. A column is its letter or
+  its heading, in quotes.
+* The first line says what was made, each place by its name and address
+  (*Made insert-lines: grid orders (B2), axis rows, at row 5, n 2*), so
+  a wrong row shows at once; then what the page would say, what it did
+  to the outputs, tests and errors, and what `check` says. The sheet is
+  saved. `--dry-run` says it all and saves nothing.
+* What the page would ask before (*Replace what's in 3 cells there?*,
+  *Delete tax from the library?*) is refused, saying the question, and
+  `--confirmed` answers yes.
+* An edit of a query's rows writes the sheet's database, so it's made
+  only when `--db-write` is given; without it, it's refused, saying so.
+  With it, `type` and `op` write what the page writes: a value typed,
+  pasted, filled or cleared in a query's cells, checked against its
+  column's kind and the cell's rules; a new row typed into the empty
+  row under the answer, added once every column its table needs has a
+  value (type one cell at a time and it's refused, saying which are
+  missing: paste them across the row together); rows deleted, unless
+  other rows name them. *Wrote in_stock in the row of products with
+  id 73 (1 row changed) in book.recdb*. `--dry-run` tries it in the
+  database and keeps nothing. A `.recdb`'s own sheet is never written,
+  only its rows: change the sheet in the `.redn` it was built from. A
+  sheet's text opened with `--db file.recdb` writes that database. A
+  session opened with `--db-write` writes too, and its next lines read
+  the rows written. A server's database (`connection`) is written on
+  the page only.
+* Templates are worked as on the page: `:add-template` (+ Add template),
+  `:make-template` (Make template…), `:remove-template` (× in Templates,
+  and *Use …'s*), `:keep-template` (*Keep this one*), `:hoist-template`
+  (*Move up*), `:keep-copy-here` (*Keep a copy here*). A template is
+  written as a path to it: `"calc"` in the top grid, `"loan!calc"` in
+  loan's. With `--shelf my-library.recdeplib`, `:use-shelf-version`
+  (*Use the shelf's*) and `:stop-following` (*Keep this version*) work
+  the sheet's copies of the shelf's templates, and `:put-on-shelf`
+  (*Put on the shelf*) writes the grid into that library file, keeping
+  what else it holds; a template in a grid's margin is moved out
+  as on the page. Another sheet following the shelf is moved on with
+  `[:follow-shelf {:was "old.recdeplib"}]` and `--shelf new.recdeplib`:
+  its copies the same as the old version take the new one, as a sheet
+  open on the page does when the shelf changes; a copy changed in the
+  sheet is left as it is.
+* A definition written into My library that no cell uses is refused: a
+  file carries only the part of My library it uses, so it would be lost.
+* The operation may be in a file instead (`op sheet.edn edit.edn`), or
+  piped in (`-`); `--why`, `--who` and `--keep-lock` are as `apply`'s.
+
+  **Renaming.** A cell given another name,
+  `{:cells {"rate" {:name "interest"}}}`, is renamed as on the page, and
+  keeps its contents and format (a name with anything else beside it
+  states the cell whole): every formula, rule, scenario and test naming it follows,
+  and the first line lists the cells outside the description that
+  changed. A formula the description itself gives may use the old name
+  or the new one. If the description gives the old name to another cell,
+  a formula it gives means that one. In a grid given whole, a cell is
+  renamed when its row is otherwise as it was. A cell with another name
+  and other contents is taken for another cell: formulas naming the
+  first show `#NAME`, and the answer says so and how to rename. Names
+  can be swapped in one description. A grid is renamed the same way
+  (`{:cells {"orders" {:name "sales"}}}`), or with `op sheet.edn '[:rename {:at
+  "orders" :name "sales"}]'`.
+
+**Protected cells.** The commands that make a sheet (`apply`, `op`,
+`place`, `insert`, `refresh`, `compile` and `record-case`) change
+protected cells and facades too, as you do with the lock 🔒 open, and
+name what they changed: *Locked cells changed: audited!A1 (B3!A1).*, and
+so for cells put in, taken out or moved, rules over them, a protected
+grid's library and header row, and cells no longer protected. Five are named of each; `--all` names every one.
+
+* **If protected parts mustn't change** (they've been audited, say), give
+  `--keep-lock`, or tell your assistant to: a change to one is then
+  refused, naming it, and nothing is written. `node out/recdep.js
+  session sheet.edn --keep-lock` keeps to it for the whole session.
+* It keeps the locked parts themselves: cells, the rules over them, and
+  for a grid protected whole, its library and header row. It doesn't
+  keep what they read: an unprotected rate or the sheet's library can
+  still change what they show. The *Consequences* lines say which
+  results changed. Protect those too if they matter.
+* A value pasted or filled over a facade's link goes to the cell it
+  shows, as on the page. One that cell doesn't take is refused, never
+  put in place of the link.
+* `type` and `scenario show` do what someone using the sheet does, so
+  they keep to the lock. `type … --lock-open` types as with it open.
+
+**To see what a change would give before making it**, ask with
+`--with`: `node out/recdep.js eval sheet.edn total --with change.edn`
+answers as if `change.edn` had been applied, and saves nothing. The file
+is a whole description edited, or only the part that changes. Every
+command that only reads takes it: `eval`, `trace`, `show`, `check`,
+`describe`, `blocks`, `export` and `find`. A change `apply` would refuse
+gives no answer but the reason, as does one behind a lock with
+`--keep-lock`. With `--against given.edn` too, the change
+is merged first, as `apply` merges it. If the file changes nothing, it says so, in
+case your edit wasn't saved.
 
 `eval sheet.edn '(…)' --in _tests` works an expression out as a formula
 in that grid would (in a tests grid, `..` is the grid it tests): a test
@@ -10662,7 +12898,17 @@ tried before it's written in, said as ✓ or ✗ and why.
   is written again
   against the sheet as it is now. When the change's new formulas read a
   cell you changed since, it says so, as a warning; a formula of the
-  change reading a cell you deleted since is a conflict. The file it was
+  change reading a cell you deleted since is a conflict. A cell the
+  change renames is renamed in what you've written since too. Nothing is
+  written, and it says why, when a formula, yours or the change's, would
+  read other cells than it did, or when the change sets rules, widths or
+  frozen rows by their place in a grid where you've put in, taken out or
+  moved rows or columns since. The same goes when a formula, yours or
+  the change's, would leave out some of a table's records, uses a heading
+  that has changed, takes something by its place where lines have moved,
+  or rounds what's now shown in another unit, and when a number would
+  mean something else (11 kg typed in a column that's in g now). The
+  file it was
   given and the sheet must both have been saved by RecDep (or the
   runner): it says so when one wasn't. Each cell keeps an
   identity of its own in the file for this; it's never shown.
@@ -10672,30 +12918,49 @@ tried before it's written in, said as ✓ or ✗ and why.
   removed, given a new formula or value or name, or moved, wherever it
   went. Rows inserted, and formulas whose addresses only followed the
   cells they read, aren't changes.
+* `node out/recdep.js merge base.redn mine.redn theirs.redn` merges two
+  versions of a sheet, both made from `base.redn`, cell by cell, and
+  writes `mine.redn`. Where both changed a cell differently, yours is
+  kept and the conflict is written into the sheet, for you to choose.
+  It ends with exit code 0 when all was merged, 1 with conflicts, and
+  129 when it couldn't merge, with nothing written. Git can call it.
 
 The file it saves is the one Save writes, with any web answers the file
 was recorded with kept.
 
 For an assistant, `skills/recdep-sheets` in the RecDep folder is a
-guide to all of this, written as a Claude Code skill: the commands, the
-description, how to build a sheet properly (names, units, validation,
-tests, a facade), a sample sheet, and every function a formula can call
-(`node out/recdep.js reference` prints that list). Copy the folder into
+guide to all of this, written as a Claude Code skill. It has a page for
+each job (a new sheet, a change, explaining a number), two whole sheets
+to start from, and pages to look things up in: the description, good
+practice (names, units, validation, tests, a facade), the runner's other
+commands, every step that `steps` and `query` take, with an example and
+its answer (`node out/recdep.js reference steps` prints them), and every
+function a formula can call (`node out/recdep.js reference`). Copy the folder into
 a project's `.claude/skills` (or `~/.claude/skills`) to give it to
 Claude Code.
+
+An Excel workbook becomes a sheet with `node out/recdep.js load
+book.xlsx book.redn`, as Open makes one on the page: a grid for each
+worksheet, its formulas translated and compared with the values Excel
+saved, and what didn't come across listed in `import_notes`.
 
 A new sheet starts from a description: `node out/recdep.js load
 plan.edn plan.redn` reads the description in `plan.edn` (written
 as `describe` writes one, every part optional but the rows) and saves
 the sheet it makes as `plan.redn`, then says what `check` says of
-it. What doesn't read is said, each with its cell, and nothing is
-written; nor is a file that exists already written over.
+it. To copy a sheet this way, describe it with `--full`. What doesn't
+read is said, each with its cell, and nothing is
+written. Its scenarios and settings are checked as `apply` checks them,
+in the same words. Nor is a file that exists already written over.
 
 For many changes in a row, `node out/recdep.js session sheet.edn` opens
 the sheet once and takes the same commands on its input, one a line,
 without the file: `check`, `eval total`, `show holdings`, `describe
 holdings`, `apply change.edn --why "…"` (or the description itself
-after `apply`, over as many lines as it takes), and `undo` (the last
+after `apply`, over as many lines as it takes; `op [:grow …]` the same
+way; options go before or after it, as `--dry-run` does, and anything
+else after it is refused; a file can't be `-`, as the input is the
+commands), and `undo` (the last
 change, saving the file as it was), `log` (each change, who made it and
 why) and `quit`. Each answer ends with a line `--- 0` (or 1, or 2: the
 exit code the command would have given), so a program driving it knows
@@ -10758,6 +13023,30 @@ Inspector's Formula row shows the same.
   argument that takes a table of a shape is offered the tables of it,
   and an error is marked where it came from (`=2*SUM(ub:u1)*call(B2)`
   marks `call(B2)`; §31's Steps marks the same way).
+
+### In words
+
+Under the Formula row the Inspector shows the formula **In words**: each
+address in it replaced by what the text around its cell calls it. On a
+model with its years across, `=D41*(1+E38)` in E41 reads
+
+> *EBIT* (D41)\*(1+*Expected Growth Rate*)
+
+* **Italics are a guess**: the label to the cell's left, or the heading
+  above it, as on the Map's Cells (§24). A wrong label gives wrong
+  words: a row of years labelled *Current* reads *Current* for each of
+  them. A name you gave a cell is upright.
+* **An address beside the words** means they could be another cell's:
+  last year's *EBIT*, or two cells with the same label. There's none for
+  the cell in the formula's own column (or, down a column, its own row),
+  so this year's growth rate is just *Expected Growth Rate*.
+* **Hover** for the cell, its value and the whole of a label cut short
+  (…). **Click** to go to it.
+* **It's only for reading.** Nothing is named, and nothing in the sheet
+  or its workbook changes. A formula that already reads in names, or
+  whose cells have no text around them, has no such row.
+* **The runner** prints it under the formula, each reference in « »:
+  `recdep trace budget.xlsx 'Model!B5'`.
 
 ### Options: what's folded, edited in the Inspector
 
@@ -10842,5 +13131,310 @@ database (`.recdb`).
 
 The comparison is right for a version and an earlier or later one of
 the same line of work. Two copies that have both moved on (yours and a
-co-worker's) are git's to merge, since it knows where they parted.
+co-worker's) are git's to merge, since it knows where they parted (§62).
 
+## 62. Sheets in git
+
+Git, the version control tool, keeps every version of a sheet, and
+merges two people's work on it. On its own, git sees a `.redn` file as
+text: its differences can't be read, and its merges can leave a broken
+file, or formulas that read the wrong cells. With RecDep's runner (§59)
+it works cell by cell. This needs Node and the runner, but only on the
+computers of people who use git. RecDep in the browser needs neither.
+
+**Merging isn't ready to use yet: don't set it up in a repository you
+rely on.** It hasn't been tried through git as it is now. In step 1
+below, write `-merge` in place of `merge=recdep`, and leave out the
+second command in step 2. Seeing what changed (`git diff`) works
+without them. Git then never merges a sheet as text. When both sides
+changed one, it keeps your version and says there's a conflict. Make
+the other side's changes in it by hand (Compare with a file…, §61, lists
+them), then `git add` it. The rest of this section says how merging will
+work.
+
+### Setting it up
+
+1. In the folder your repository is in, add this line to a file named
+   `.gitattributes`, and commit that file. Everyone then shares it:
+
+   ```
+   *.redn diff=recdep merge=recdep text eol=lf
+   ```
+
+2. On each computer, run these two commands in the same folder, with the
+   full path to the runner in place of `/path/to`. Git doesn't share
+   these settings, so everyone runs them once. With `--global` after
+   `config`, they apply to all your repositories.
+
+   ```
+   git config diff.recdep.command 'node "/path/to/recdep.js" diff'
+   git config merge.recdep.driver 'node "/path/to/recdep.js" merge %O %A %B %P'
+   ```
+
+Save a sheet with RecDep (or write it with the runner) before you first
+commit it, so that its cells have their identity.
+
+### Seeing what changed
+
+* `git diff` says what changed in each sheet, cell by cell: *B2:
+  contents 400 → 450*. Rows inserted aren't changes to the cells below.
+* `git log -p` and `git show` need `--ext-diff` to do the same:
+  `git log -p --ext-diff budget.redn`.
+* *No change to a cell* means something else changed: a grid's rules,
+  size, library or other settings, or only its calculated values. A sheet
+  with chance, the time or live data in it can have new values each time
+  it's saved. Those never conflict in a merge.
+* To see a change on the grid instead, use Compare with a file… (§61).
+
+### Merging
+
+`git merge`, `git pull` and `git rebase` merge the sheets both sides
+changed, and say how each went:
+
+* **Different things changed** are put together: cells, and what's set on
+  them; rows and columns inserted or deleted; cells moved and renamed;
+  grids, their rules and other settings; scenarios; and each definition
+  in a library. Every formula goes on reading the same cells, wherever
+  each side's rows moved them. When one side moves a grid (cuts and
+  pastes it, into another grid too), what the other changed in it goes
+  with it.
+* **The same thing changed differently** is a conflict. Your version is
+  kept, the sheet holds the other, and git says the file has a conflict.
+  Conflicts also cover what can't safely be put together:
+  * a cell's number and its unit are one thing: a number one side typed
+    is never given the unit the other side set;
+  * a row, column or grid one side deleted and the other changed
+    something in, or set something for: a height or a width, a rule on
+    just those rows, the part of a grid that shows;
+  * a cell one side deleted and a formula, a rule or a scenario the other
+    wrote reads, or a grid one side cut into another grid and a formula
+    the other wrote reads where it was;
+  * two new cells in the same place;
+  * a formula of theirs that would read different cells from the ones it
+    read before;
+  * the same of a table's column or a block's input read by name, as in
+    `(map :qty orders)` or `(call loan {:rate 0.1})`, when the other side
+    renamed it. Sometimes the name is about something else, and either
+    choice will do;
+  * a number, on either side, that would mean something else: a unit (one
+    of the sheet's own redefined, too), a kind, a date or a currency. This
+    includes a number both sides gave a unit, a rule's limits, and the
+    values in a scenario;
+  * a formula over all of a table's records (`=SUM(orders!B2:B4)`) that
+    would leave out a record the other side added;
+  * a formula, a renderer or a rule that takes something by its place,
+    such as column 3 in a `VLOOKUP`, the last record, or the items of two
+    tables beside each other, when the other side put in, took out or
+    moved rows or columns there. So is one that may, as RecDep can't
+    tell what a function does with them. Totals, lookups, and what's
+    read by its heading aren't;
+  * a formula that rounds a number which the other side shows in another
+    unit, as a number is rounded as it's shown;
+  * something that uses a library's function the other side took out;
+  * scenarios: if a side shows one, the sheet never shows only part of it.
+    Each input that differs is a conflict. Choose the same side for all
+    of them, or show a scenario afterwards;
+  * a size or a rule for an empty row or column, when the other side put
+    in or took out empty ones beside it, as which of them it's for would
+    be a guess;
+  * rules for the columns of a grid a formula makes, when the other side
+    changed that formula;
+  * cells one side joined over something the other put there;
+  * the same name given to two cells. Theirs takes another, such as
+    `fee_2`, and its formulas use that.
+
+A merge keeps every change, but not what each side assumed. If one
+side changes a value, or a function in a library, and the other writes a
+formula that uses it, they're put together with no conflict. Check the
+results as you would after any edit; the sheet's tests help most here.
+
+**In a rebase, yours and theirs are the other way round.** Git puts your
+commits onto the other branch one by one, so *yours* is the other
+branch's and *theirs* is your own.
+
+### Resolving conflicts
+
+Open the sheet in RecDep. The status bar says how many conflicts it has:
+*⚠ 3 conflicts from a merge*. Click that for the **Conflicts** tab in
+the side panel, which shows each one with the **original** (the version
+both sides started from), **yours** and **theirs**. Its cell has a purple
+frame. Click the cell's name in the tab to go to it, or hover over it to
+see all three versions.
+
+* **Keep yours** or **Take theirs** settles it, and changes nothing
+  else. If either would read other cells, or mean something else, than
+  it did in its own version, the conflict says so: *If you take theirs:
+  …*. Where a setting has several parts, such as a grid's rules, only
+  the parts you both changed are in question: the rest of both is in the
+  sheet, and what you've changed in it since stays. If you've since
+  changed the same part, *Take theirs* is refused, saying so.
+* **Or edit the cell**, to put the two together or write something else.
+  That settles it too.
+* **A row or column you deleted and they changed** is there, empty, until
+  you choose. *Take theirs* fills it; *Keep yours* deletes it.
+* **Undo** brings a conflict back.
+* **When a choice can't be made**, the tab says why under it, and what
+  to do. The lock on a protected grid applies here as it does to any
+  edit.
+
+When none are left, Save, then run `git add` on the file and finish the
+merge as usual. If you save earlier, the sheet keeps the conflicts that
+are left, and shows them when you open it again.
+
+With the runner, `recdep check` lists the conflicts, numbered, and ends
+with exit code 1 while any are left. `recdep op budget.redn
+'[:resolve-conflict {:n 1 :take :theirs}]'` (or `:ours`) settles one.
+
+### When it can't merge
+
+If RecDep can't merge a sheet, it says why and what to do, and git stops
+the whole merge and leaves every file as it was. This happens when the
+two versions weren't made from the same sheet, when a version has cells
+saved without their identity, or when one still has conflicts from an
+earlier merge. It also happens when the two were merged with each other
+before, and a conflict over a whole cell, row or column was settled so
+that it's in one and not in the other: make them the same there, commit,
+and merge again. It also happens when a version is empty, or has something
+RecDep can't read all of: two sheets in one file, for example, or a file
+saved by a newer RecDep.
+
+To go on with the rest of the merge, run the same git command with `-c
+merge.recdep.driver=false` after `git`, as in `git -c
+merge.recdep.driver=false merge feature`. Git then leaves this sheet
+conflicted, as your version. To use theirs instead, run `git checkout
+--theirs budget.redn` before `git add`.
+
+**If git says a sheet has a conflict but RecDep said nothing about it,
+don't `git add` it yet.** RecDep always starts its message with the
+sheet's name (*budget.redn: merged…*). If that line is missing, git
+couldn't run the merge, because Node isn't installed or the path in the
+setup is wrong. The sheet is then only your version. Run `git merge
+--abort`, put the setup right and merge again.
+
+A sheet with its own database (`.recdb`) isn't merged or compared. Keep
+its changes out of git, or save a copy of the sheet as a `.redn`.
+
+## 63. What drives this
+
+Which inputs does a result depend on most, and which hardly matter?
+Right-click any formula giving a number, an amount or a date →
+**What drives this**. A new tab opens, named after the formula
+(`profit_drivers`), with a row for each input the formula is worked out
+from, the one that moves it most first:
+
+| column | what it holds |
+|---|---|
+| Input | the input's name, else its label, else its address, as a link: click it to go to the input and review it; Back returns |
+| Swing | how far the formula moves over the range, as a share of its value now: the rows' order |
+| Range | how far the input is moved from its value now, `-15% to +10%`; for a choice, the choices it steps through, `Yes or No` |
+| Curve | the formula's value at 11 values from Low to High, or at each choice |
+| Now | the input's value now, read from its cell (`=$!price`) |
+| Low, High | the ends of the range; for a choice, Low holds its choices and High is empty |
+| Lowest, Highest | the least and greatest the formula gets |
+
+Read across: moving the price by -15% to +10% moves the profit by 183%
+of what it is now. The curves share one scale, so a steep line matters
+more than a flat one, and a bent one says the effect isn't proportional.
+Nothing else on the sheet changes: each input is moved on a copy, the
+others as they are now.
+
+**Read the swing with the range.** The wider the range, the bigger the
+swing, so a small one can mean a small range and not an input that
+matters little. The range starts as the first of these there is: an
+estimate's 5% to 95% (§29), the least and greatest the scenarios give the
+input (§32), the limits a rule sets it (§16), or 10% either side of its
+value now. Type over Low and High to change it: Range says what they are
+now, however they came about. `within` (⚙ Inputs) changes every row
+still at 10%. To compare how strongly the formula reacts to each input,
+give them all the same range. For a date, a temperature, an empty cell
+or 0, where 10% means nothing, the row waits for you to type Low and High.
+
+Low and High are written in the input's unit, as the input says it: a
+count typed `10 u` has its ends written `9 u` and `11 u`. An input typed
+with nothing to say its unit has ends that say nothing either, and
+*Unit unknown* lists them with it: giving the input its unit is the fix
+for both.
+
+**Choices.** An input that is one of a list (a rule's *one of*, §16,
+as a Yes/No switch is) steps through each of its choices: Low holds
+them, `["Yes" "No"]`, High stays empty, Range says them, `Yes or No`,
+and Swing, Lowest and Highest are over what the formula gives at each.
+Edit Low to try fewer choices, or others. Where the formula fails at a
+choice, Range says so, `Yes or No, fails at No`. A number that is one of
+a list steps through its list too, not 10% either side, which it needn't
+allow. An input with more than 30 choices (a country, say), or one
+holding several of a list, is left out, and the message names it: sweep
+it yourself over the choices that matter, as below.
+
+**Where there's no percentage.** A date's range is in days (`-5 d to
++10 d`), a temperature's in degrees, and an input at 0 shows its two
+ends. A formula giving a date or a temperature, or 0 when the tab was
+made, has its swing as an amount. If it comes to 0 later, Swing says so.
+
+**It's an ordinary grid.** Change a value in the model and it follows.
+Sort it again by Swing after changing ranges, delete rows you don't
+need, rename the tab to keep it, delete the tab when you're done. Make as
+many as you like: each is a tab of its own, kept in `$`'s margin (§6), so
+it takes no cell of your sheet. To have one beside the model, right-click
+an empty cell of `$` → *Put here, from the margin*. To add an input, type its name in the
+empty row at the bottom, a reference to it under Now (`=$!price`), and Low
+and High: the rest fills in, and the name becomes a link to that cell.
+
+**Which inputs.** Numbers, amounts and dates typed in, and estimates, at
+most 20: the named ones first, then those that move the formula most.
+To find them, when there are more than fit, each is tried at its Low and
+its High first, one at a time; the message says how many moved it less,
+and how many not at all (a row of a table a lookup doesn't read). On a
+model with hundreds of inputs that takes several seconds, while the page
+waits. Those it had no
+time for, and those with no range (a 0, a date), come after, nearest the
+formula first, and the message says how many of them weren't tried: one
+of them may matter more than those listed, so add any you suspect.
+Besides the numbers, up to 20 choices, which take no number's place:
+they're switches someone put there on purpose, and quick to try.
+
+A row's range is ±10% of what the cell holds unless something says
+otherwise, which can mean nothing: ±10% of a year offset of −1 (last
+year) is −0.9, no year at all, and if the model jumps there the row
+comes first. Give such a row its own Low and High, or delete it.
+
+**Where the formula fails.** A range can reach values the model can't
+work out: a tax rate whose rule allows 0% to 100% divides by 0 at 100%.
+Range then says where, `-100% to +300%, fails at +300%`, the curve
+leaves those values out, and Swing, Lowest and Highest are over the
+values it works out at. Narrow the range (type over High) if those values don't matter.
+
+**What it can't show.** Inputs are moved one at a time. With the price
+equal to the cost, `units * (price - cost)` is 0 for any number of units,
+so `units` looks as if it didn't matter. Where inputs may work together,
+change one in the model and look again, or sweep two at once, below.
+Scenarios (§32) are for changing several at a time.
+
+**`sweep`, the formula behind it**, can be used anywhere:
+
+```clojure
+(sweep profit price A3:A9)              ; profit at each price: a column
+(sweep profit price (evenly 15 25))     ; at 11 prices from 15 to 25
+(sweep [profit margin] price A3:A9)     ; a column for each result
+(sweep profit price A3:A9 units B2:E2)  ; two inputs: a table
+```
+
+* The input is the cell itself, by name or address: one holding a value
+  typed in, an empty one or an estimate. A link is followed to the cell
+  it shows. A cell holding another formula is refused.
+* The results are laid out as the values are: a column for a column, a
+  row for a row. A list, as `evenly` or `[15 20 25]` gives, stays in the
+  cell, for a chart or a sparkline to draw.
+* A value is given as if you typed it in the cell. Where the price was
+  typed as `20 CHF`, write `["15 CHF" "25 CHF"]`: a bare 15 is refused.
+* Where the result fails at one of the values, its answer there is the
+  error, saying which value it was; the others stand. `(remove error?
+  D2)` leaves the ones that work out.
+* A choice is given as typed: `(sweep value capitalise ["Yes" "No"])`.
+* `(evenly low high)` is 11 values from low to high, `(evenly low high
+  5)` is 5.
+* `(range-around 20 17 22)` says how far two ends are from a value, as
+  text: `-15% to +10%`. Given the curve as well, it adds where that
+  failed: `-15% to +10%, fails at +10%`.
+* To draw several curves to one scale, give the sparkline its least and
+  greatest: `(sparkline nil (MIN G2:G9) (MAX H2:H9))`.

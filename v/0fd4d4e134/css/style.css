@@ -1,100 +1,4 @@
-/* Light and dark (ui/theme): the system's choice, unless the toolbar's
-   picker sets data-theme on <html>. color-scheme makes the browser's own
-   parts (scrollbars, drop-downs, checkboxes, date pickers) follow. */
-:root { color-scheme: light dark; }
-:root[data-theme="light"] { color-scheme: light; }
-:root[data-theme="dark"] { color-scheme: dark; }
-:root {
-  --bg: #fafaf8; --panel: #ffffff; --line: #dedbd4; --head: #f0eee9;
-  --text: #22211f; --muted: #8a867d; --accent: #2f6fdb; --sel-bg: #eaf1fd;
-  --err: #c0392b; --err-bg: #fdecea; --pos: #4a7fd6; --neg: #d6694a;
-  --array-edge: #7fa6e8;
-  /* the frame round cells open to typing in a protected grid (P193): a
-     quiet sage, a hue nothing else on a cell uses */
-  --open-edge: #8aa58c;
-  /* What's flagged, one hue each, the same wherever it shows: the cell's
-     corner (and edge), its count in the status bar, the Outline and the
-     Formats tab, and the tabs that list them. Errors red, failing
-     validation magenta, failing tests violet, units amber, unsettled
-     cycles teal, formula checks green; comments, which aren't wrong, gold. (--warn, --good and --bad, below,
-     are the renderers'.) */
-  --err-edge: rgba(192, 57, 43, .75);
-  --invalid: #b8237a; --invalid-edge: rgba(184, 35, 122, .75); --invalid-tint: rgba(184, 35, 122, .10);
-  --test-fail: #6f3fd6; --test-fail-tint: rgba(111, 63, 214, .10);
-  --unit: #c76d00; --unit-tint: rgba(199, 109, 0, .12);
-  --unsettled: #0a8696; --unsettled-tint: rgba(10, 134, 150, .11);
-  --lint: #1e8e3e; --lint-tint: rgba(30, 142, 62, .1); --lint-review: rgba(30, 142, 62, .45);
-  --comment: #a57a00; --comment-tint: rgba(196, 146, 0, .12);
-  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  /* code: CodeMirror's default highlighting (editor.cljs) */
-  --syn-meta: #404740; --syn-keyword: #708; --syn-atom: #219; --syn-literal: #164;
-  --syn-string: #a11; --syn-regexp: #e40; --syn-definition: #00f; --syn-local: #30a;
-  --syn-type: #085; --syn-class: #167; --syn-special: #256; --syn-property: #00c;
-  --syn-comment: #940; --syn-invalid: #f00;
-  /* references in a formula, and the outlines on their cells (assist) */
-  --ref-0: #2f6fdb; --ref-1: #d6336c; --ref-2: #2b8a3e; --ref-3: #ae3ec9;
-  --ref-4: #e8590c; --ref-5: #1098ad; --ref-6: #a07a12; --ref-7: #5c7cfa;
-  /* brackets in code by depth, and the pair at the cursor (editor.cljs) */
-  --paren-0: #9c5f00; --paren-1: #c2185b; --paren-2: #1565c0;
-  --paren-3: #2e7d32; --paren-4: #7b1fa2; --paren-5: #00838f;
-  --paren-match-bg: rgba(34, 33, 31, .12); --paren-match-edge: rgba(34, 33, 31, .7);
-  /* (P337) buttons: raised off the page and the cells, with a deeper
-     bottom edge, so they read as things to press */
-  --btn-bg: #e9e6df; --btn-hover: #dfdbd2; --btn-down: #d3cec3;
-  --btn-edge: #b9b4a9; --btn-edge-low: #918b7e;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #1b1b1a; --panel: #232322; --line: #3a3936; --head: #2b2a28;
-    --text: #e8e6e1; --muted: #9a968d; --accent: #6fa0ff; --sel-bg: #263449;
-    --err: #ff7b6b; --err-bg: #3a2220; --pos: #6f9bea; --neg: #e8866a;
-    --array-edge: #4d6fa8;
-    --open-edge: #6f8f72;
-    --err-edge: rgba(255, 123, 107, .8);
-    --invalid: #f070c0; --invalid-edge: rgba(240, 112, 192, .8); --invalid-tint: rgba(240, 112, 192, .16);
-    --test-fail: #ad8cff; --test-fail-tint: rgba(173, 140, 255, .16);
-    --unit: #f5a442; --unit-tint: rgba(245, 164, 66, .16);
-    --unsettled: #3cc6d6; --unsettled-tint: rgba(60, 198, 214, .15);
-    --lint: #5cc878; --lint-tint: rgba(92, 200, 120, .14); --lint-review: rgba(92, 200, 120, .5);
-    --comment: #f0c540; --comment-tint: rgba(240, 197, 64, .15);
-    --syn-meta: #a8b0a8; --syn-keyword: #d68cf0; --syn-atom: #7fb2ff; --syn-literal: #6fd39a;
-    --syn-string: #ff8f80; --syn-regexp: #ffa45c; --syn-definition: #8fb0ff; --syn-local: #b39cff;
-    --syn-type: #5fd3b4; --syn-class: #6cc6d6; --syn-special: #7cc4e8; --syn-property: #8fb0ff;
-    --syn-comment: #d9a35c; --syn-invalid: #ff6b6b;
-    --ref-0: #6fa0ff; --ref-1: #f06595; --ref-2: #51cf66; --ref-3: #cc5de8;
-    --ref-4: #ff922b; --ref-5: #3bc9db; --ref-6: #e0b84a; --ref-7: #91a7ff;
-    --paren-0: #ffd54f; --paren-1: #f48fb1; --paren-2: #64b5f6;
-    --paren-3: #81c784; --paren-4: #ce93d8; --paren-5: #4dd0e1;
-    --paren-match-bg: rgba(232, 230, 225, .2); --paren-match-edge: rgba(232, 230, 225, .85);
-    --btn-bg: #3a3936; --btn-hover: #45443f; --btn-down: #2f2e2b;
-    --btn-edge: #5c5a54; --btn-edge-low: #121211;
-  }
-}
-:root[data-theme="dark"] {
-    --bg: #1b1b1a; --panel: #232322; --line: #3a3936; --head: #2b2a28;
-    --text: #e8e6e1; --muted: #9a968d; --accent: #6fa0ff; --sel-bg: #263449;
-    --err: #ff7b6b; --err-bg: #3a2220; --pos: #6f9bea; --neg: #e8866a;
-    --array-edge: #4d6fa8;
-    --open-edge: #6f8f72;
-    --err-edge: rgba(255, 123, 107, .8);
-    --invalid: #f070c0; --invalid-edge: rgba(240, 112, 192, .8); --invalid-tint: rgba(240, 112, 192, .16);
-    --test-fail: #ad8cff; --test-fail-tint: rgba(173, 140, 255, .16);
-    --unit: #f5a442; --unit-tint: rgba(245, 164, 66, .16);
-    --unsettled: #3cc6d6; --unsettled-tint: rgba(60, 198, 214, .15);
-    --lint: #5cc878; --lint-tint: rgba(92, 200, 120, .14); --lint-review: rgba(92, 200, 120, .5);
-    --comment: #f0c540; --comment-tint: rgba(240, 197, 64, .15);
-    --syn-meta: #a8b0a8; --syn-keyword: #d68cf0; --syn-atom: #7fb2ff; --syn-literal: #6fd39a;
-    --syn-string: #ff8f80; --syn-regexp: #ffa45c; --syn-definition: #8fb0ff; --syn-local: #b39cff;
-    --syn-type: #5fd3b4; --syn-class: #6cc6d6; --syn-special: #7cc4e8; --syn-property: #8fb0ff;
-    --syn-comment: #d9a35c; --syn-invalid: #ff6b6b;
-    --ref-0: #6fa0ff; --ref-1: #f06595; --ref-2: #51cf66; --ref-3: #cc5de8;
-    --ref-4: #ff922b; --ref-5: #3bc9db; --ref-6: #e0b84a; --ref-7: #91a7ff;
-    --paren-0: #ffd54f; --paren-1: #f48fb1; --paren-2: #64b5f6;
-    --paren-3: #81c784; --paren-4: #ce93d8; --paren-5: #4dd0e1;
-    --paren-match-bg: rgba(232, 230, 225, .2); --paren-match-edge: rgba(232, 230, 225, .85);
-    --btn-bg: #3a3936; --btn-hover: #45443f; --btn-down: #2f2e2b;
-    --btn-edge: #5c5a54; --btn-edge-low: #121211;
-  }
+@import url("palette.css");
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
   font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -120,6 +24,14 @@ select.theme { font: inherit; padding: 2px 4px; background: var(--panel); color:
 .message { color: var(--err); background: var(--err-bg); padding: 2px 8px; border-radius: 4px;
   cursor: pointer; }
 
+/* App mode (recdep.ui.appmode): one thin bar, the facade under it */
+.app-bar { display: flex; gap: 8px; align-items: center; padding: 4px 10px;
+  border-bottom: 1px solid var(--line); background: var(--panel); min-height: 32px; }
+.app-bar .app-name { font-weight: 700; margin-right: 8px; }
+.app-bar .app-said { flex: 1; min-width: 0; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.app-bar .app-who { display: inline-flex; gap: 8px; }
+.app-mode .main { flex: 1; min-height: 0; }
+.app-mode .formula-bar .addr-col, .app-mode .formula-bar .render-field { display: none; }
 .formula-bar { display: flex; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line);
   background: var(--panel); align-items: flex-start; }
 
@@ -448,6 +360,12 @@ button.cp-button.r-color .cp-patch { flex: 1; border-radius: 2px; }
 /* the Formula row (P232): one line that fits, else a link to the formula bar */
 .inspector code.formula-one-line { display: block; white-space: pre; overflow: hidden; }
 .inspector a.formula-link { font-size: 12px; }
+/* the formula in words: each reference set apart, a guess in italics */
+.inspector code.in-words { display: block; white-space: pre-wrap; max-height: 50vh; overflow: auto; line-height: 1.6; }
+.inspector code.in-words a { font-family: var(--sans, sans-serif); background: var(--head); border-radius: 3px; padding: 0 3px; text-decoration: none; }
+.inspector code.in-words a:hover { text-decoration: underline; }
+.inspector code.in-words a.guess { font-style: italic; }
+.inspector code.in-words .beside { font-style: normal; color: var(--muted); }
 pre.value { margin: 0; white-space: pre-wrap; max-height: 240px; overflow: auto;
   background: var(--bg); padding: 4px 6px; border-radius: 4px; }
 ul.refs { margin: 0; padding-left: 16px; }
@@ -470,6 +388,35 @@ ul.tree.steps-tree .step.not-run .step-src { color: var(--muted); }
 ul.tree.steps-tree a.step-into { flex: none; white-space: nowrap; font-size: 11.5px; }
 .step-val code { font-family: var(--mono); font-size: 12px; }
 .step-note { color: var(--err); font-size: 11.5px; white-space: nowrap; }
+/* Why this number (P420): the explanation across cells, over the parts */
+ul.tree.why-tree { font-size: 12.5px; }
+ul.tree.why-tree ul { padding-left: 6px; margin-left: 7px; }
+ul.tree.why-tree > li > ul { padding-left: 0; margin-left: 0; border-left: none; }
+ul.tree.why-tree .why { display: flex; gap: 4px; align-items: baseline; padding: 1px 2px; min-width: 0; }
+ul.tree.why-tree .why:not(.root):hover { background: var(--sel-bg); border-radius: 3px; }
+ul.tree.why-tree .why-head { min-width: 0; overflow-wrap: anywhere; }
+ul.tree.why-tree button.why-twisty { flex: none; width: 16px; height: 16px; min-width: 0; padding: 0; line-height: 14px;
+  border: none; background: none; box-shadow: none; color: var(--muted); font-size: 11px; cursor: pointer; }
+ul.tree.why-tree button.why-twisty:hover { color: var(--accent); }
+ul.tree.why-tree button.why-twisty:focus-visible { outline: 2px solid var(--accent); }
+ul.tree.why-tree span.why-twisty { flex: none; width: 16px; }
+ul.tree.why-tree .why-said { font-family: var(--mono); font-size: 12px; }
+ul.tree.why-tree .why-given { color: var(--muted); }
+ul.tree.why-tree .why-value { font-family: var(--mono); font-size: 12px; font-weight: 600; }
+ul.tree.why-tree code { font-family: var(--mono); font-size: 12px; }
+ul.tree.why-tree code.why-text { color: var(--muted); }
+ul.tree.why-tree .why-ref { background: var(--head); border-radius: 3px; padding: 0 3px; }
+ul.tree.why-tree .why-skipped { color: var(--muted); text-decoration: line-through; }
+ul.tree.why-tree .why-note { color: var(--muted); font-size: 12px; }
+ul.tree.why-tree .why-note .why-value { color: var(--text); }
+ul.tree.why-tree .why-working { font-style: italic; }
+ul.tree.why-tree ul.why-parts { border-left: none; margin-left: 0; padding-left: 8px; }
+.why-table { overflow-x: auto; margin: 2px 0; }
+.why-table table { border-collapse: collapse; font-size: 11.5px; }
+.why-table th, .why-table td { border: 1px solid var(--line); padding: 1px 5px; text-align: left; white-space: nowrap; }
+.why-table th { background: var(--head); font-weight: 600; }
+.steps-parts { margin-top: 6px; border-top: 1px solid var(--line); padding-top: 4px; }
+.steps-parts-head { color: var(--muted); font-size: 11.5px; }
 .links { display: flex; flex-wrap: wrap; gap: 6px; }
 .links a { color: var(--accent); font-family: var(--mono); font-size: 12px; }
 .library { display: flex; flex-direction: column; gap: 8px; }
@@ -525,6 +472,8 @@ table.cheat td:first-child { white-space: nowrap; }
 .cell-out { display: block; width: var(--spill, auto); max-height: var(--row-h, none);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 td.cell.spill > .cell-out { pointer-events: none; }   /* clicks reach the cells it covers */
+/* …but a control or link drawn in it still takes them */
+td.cell.spill > .cell-out :is(a, button, input, select, textarea, label) { pointer-events: auto; }
 /* The formula bar's draft, drawn in the cell it edits (P32): over the
    cell's content, from its top-left, at least as big, running on over
    its neighbours; under the sticky headers (z-index 1); clicks pass
@@ -591,10 +540,13 @@ td.cell {
   --open-t: 0 0 transparent; --open-l: 0 0 transparent;
   --open-b: 0 0 transparent; --open-r: 0 0 transparent;
   --writes: 0 0 transparent;
+  --shown-t: 0 0 transparent; --shown-l: 0 0 transparent;
+  --shown-b: 0 0 transparent; --shown-r: 0 0 transparent;
   --bad-shadow: 0 0 transparent; --heat-tint: 0 0 transparent;
   --row-h: initial;   /* a set row height is the row's own, not its inner grids' */
   --ink: initial;     /* a text colour drawing the renderer (P34): the cell's own */
-  box-shadow: var(--ref-outline), var(--arr-t), var(--arr-l), var(--arr-b), var(--arr-r),
+  box-shadow: var(--shown-t), var(--shown-l), var(--shown-b), var(--shown-r),
+              var(--ref-outline), var(--arr-t), var(--arr-l), var(--arr-b), var(--arr-r),
               var(--open-t), var(--open-l), var(--open-b), var(--open-r), var(--writes), var(--bad-shadow), var(--tint),
               var(--heat-tint); }
 /* the Profile tab's overlay (§23): a tint as hot as --heat (0..1, set
@@ -627,6 +579,42 @@ td.cell.pointing { --tint: inset 0 0 0 9999px var(--point-tint);
   outline: 1px dashed #1a6; outline-offset: -2px; }
 /* (P396) where pointing goes on from while a formula is written */
 td.cell.pick-at { outline: 1px dashed #1a6; outline-offset: -2px; }
+/* the fit the Inspector's ▾ went to, while picking: unmistakable, over
+   any other outline (a precedent's, td.cell.precedent:not(.sel), is more
+   specific than one class: the class repeated outranks it) */
+/* Drawn inside the cell, so nothing beside it covers an edge (outside it,
+   the sticky headings, row numbers and frozen neighbours hid edges) */
+td.cell.fit-shown.fit-shown.fit-shown { outline: 3px solid var(--accent); outline-offset: -3px;
+  animation: fit-shown-a 0.6s ease-in-out 3; }
+td.cell.fit-shown.fit-shown.fit-shown.pulse-b { animation-name: fit-shown-b; }
+/* (a grid or table drawn in the cell covers the cell: outlined too) */
+td.cell.fit-shown .grid-window, td.cell.fit-shown table.grid { outline: 3px solid var(--accent); outline-offset: -1px; }
+td.cell.fit-shown td.cell { --tint: inset 0 0 0 9999px var(--range-tint); }
+@keyframes fit-shown-a { 50% { outline-color: transparent; } }
+@keyframes fit-shown-b { 50% { outline-color: transparent; } }
+td.cell.fit-shown, td.cell.fit-shown-col { --tint: inset 0 0 0 9999px var(--range-tint); }
+.input-fits .fit-list li.shown a { font-weight: 600; }
+/* a jump's selection (a link, the map, the status bar's steps; ui/state
+   pulse!): a bold frame round it, pulsing three times as the fit's does,
+   then staying while it's selected. Drawn as the cells' inset edges, the
+   colour a registered property so the animation fades it. */
+@property --shown-c { syntax: '<color>'; inherits: false; initial-value: transparent; }
+td.cell.shown { --shown-c: var(--accent); animation: shown-a 0.6s ease-in-out 3; }
+/* (over a heading's or a frozen row's own shadow, which would hide it) */
+td.cell.shown.shown.shown {
+  box-shadow: var(--shown-t), var(--shown-l), var(--shown-b), var(--shown-r),
+              var(--ref-outline), var(--arr-t), var(--arr-l), var(--arr-b), var(--arr-r),
+              var(--open-t), var(--open-l), var(--open-b), var(--open-r), var(--writes), var(--bad-shadow), var(--tint),
+              var(--heat-tint); }
+td.cell.shown.shown-odd { animation-name: shown-b; }
+td.cell.shown-t { --shown-t: inset 0 3px 0 var(--shown-c); }
+td.cell.shown-btm { --shown-b: inset 0 -3px 0 var(--shown-c); }
+td.cell.shown-l { --shown-l: inset 3px 0 0 var(--shown-c); }
+td.cell.shown-r { --shown-r: inset -3px 0 0 var(--shown-c); }
+/* (the active cell's own outline inside the frame, not over it) */
+td.cell.sel.shown { outline-offset: -5px; }
+@keyframes shown-a { 50% { --shown-c: transparent; } }
+@keyframes shown-b { 50% { --shown-c: transparent; } }
 .crumbs .picking { padding: 1px 6px; border: 1px dashed #1a6; border-radius: 4px; font-size: 12px; }
 /* a spilled result: one thin frame around the cells it fills */
 td.cell.array-t { --arr-t: inset 0 1px 0 var(--array-edge); }
@@ -663,7 +651,7 @@ td.cell.precedent:not(.sel) { outline: 1px dashed var(--accent); outline-offset:
    right, as Excel's note, smaller, over failing validation's magenta, which
    grows to show round it). Reset on every cell, since a cell inside a marked
    cell's grid would inherit them. */
-td.cell { --mk-name: none; --mk-bad: none; --mk-unit: none; --mk-lint: none; --mk-bound: none; --mk-comment: none; }
+td.cell { --mk-name: none; --mk-bad: none; --mk-unit: none; --mk-lint: none; --mk-bound: none; --mk-comment: none; --mk-found: none; }
 td.cell.named { --mk-name: linear-gradient(135deg, var(--accent) 0 4px, transparent 4px); }
 /* fails its validation: a magenta edge and tint (--bad-shadow, in the shadows
    above), and the magenta corner. A rule with its own :style is drawn with that instead
@@ -673,6 +661,14 @@ td.cell.invalid { --bad-shadow: inset 0 0 0 2px var(--invalid-edge), inset 0 0 0
 td.cell.invalid.invalid-styled { --bad-shadow: 0 0 transparent; }
 /* a units mistake (§25): the value stays */
 td.cell.unit-warn { --mk-unit: linear-gradient(45deg, var(--unit) 0 7px, transparent 7px); }
+/* (P521) a cell Find finds, while its tab shows: underlined (a layer of
+   the marks, so it never covers a cell's frame) */
+td.cell.found { --found-at: 0px;
+  --mk-found: linear-gradient(to top, transparent 0 var(--found-at), var(--unit) var(--found-at) calc(var(--found-at) + 2px), transparent calc(var(--found-at) + 2px)); }
+/* a frame on the cell's edge (the selection, a table's heading line, a
+   compared cell, failing validation, an open edge) would cover it: just inside the frame */
+td.cell.found.sel, td.cell.found.table-head, td.cell.found.differs, td.cell.found.conflicting,
+td.cell.found.invalid:not(.invalid-styled), td.cell.found.open-b { --found-at: 2px; }
 /* worth a second look (§26): the value stays */
 td.cell.lint { --mk-lint: linear-gradient(135deg, var(--lint) 0 7px, transparent 7px); }
 /* (P418) only checks for a review pass (clarity, structure, conventions): paler, smaller */
@@ -684,14 +680,16 @@ td.cell.unsettled { --mk-unit: linear-gradient(45deg, var(--unsettled) 0 7px, tr
 /* a comment written on it (§33) */
 td.cell.commented { --mk-comment: linear-gradient(225deg, var(--comment) 0 6px, transparent 6px); }
 td.cell.commented.invalid { --mk-bad: linear-gradient(225deg, var(--invalid) 0 10px, transparent 10px); }
-td.cell.named, td.cell.invalid, td.cell.unit-warn, td.cell.unsettled, td.cell.lint, td.cell.bound, td.cell.commented {
-  background-image: var(--mk-name), var(--mk-comment), var(--mk-bad), var(--mk-unit), var(--mk-lint), var(--mk-bound); }
+td.cell.named, td.cell.invalid, td.cell.unit-warn, td.cell.unsettled, td.cell.lint, td.cell.bound, td.cell.commented, td.cell.found {
+  background-image: var(--mk-name), var(--mk-comment), var(--mk-bad), var(--mk-unit), var(--mk-lint), var(--mk-bound), var(--mk-found); }
 /* (P46) differs from the file compared with: an inset frame, apart from the corners' marks */
 td.cell.differs { outline: 2px solid var(--differs); outline-offset: -2px; }
 td.cell.differs-added { --differs: #2e9d4a; }
 td.cell.differs-changed { --differs: #d08a00; }
 td.cell.differs-moved { --differs: #3a78d0; }
 td.cell.differs-removed { --differs: #c23b3b; outline-style: dashed; }
+/* a merge's conflict to choose: over a comparison's frame */
+td.cell.conflicting { outline: 2px solid #a03cc8; outline-offset: -2px; box-shadow: inset 0 0 0 4px rgba(160, 60, 200, .18); }
 td.cell.aligned .num { text-align: inherit; }
 /* a renderer's layout follows the cell's alignment when its style sets one */
 td.cell.aligned .r-kpi, td.cell.aligned .r-kpi .big .num, td.cell.aligned .r-gauge .label .num,
@@ -844,12 +842,16 @@ button.help-link:hover { text-decoration: underline; }
 .status-bar a.calculating.waiting { color: var(--text); }
 /* (P46) a comparison with a file: its count (the list is the side panel's Differences tab) */
 .status-bar .compare-count { font-size: 12px; color: var(--text); text-decoration: none; }
+.status-bar .conflict-count { font-size: 12px; color: #a03cc8; font-weight: 600; text-decoration: none; }
 /* Enter / Edit while the formula bar edits a cell (P32) */
 /* at the right end, after any message: nothing else moves as it comes and goes */
 .status-bar .entry-mode { margin-left: auto; font-size: 12px; padding: 0 6px; border-radius: 3px; border: 1px solid var(--line); color: var(--muted); }
 .status-bar .message + .entry-mode { margin-left: 0; }
 .status-bar .entry-mode.enter { color: var(--text); border-color: var(--accent); }
 .status-bar .busy { color: var(--text); }
+.status-bar .signed-in { flex: none; color: var(--muted); font-size: 12px; text-decoration: none; white-space: nowrap; }
+.status-bar .signed-in:hover { text-decoration: underline; }
+.status-bar .signed-in.out { color: var(--text); font-weight: 600; }
 .status-bar .preparing { color: var(--text); font-variant-numeric: tabular-nums; }
 button:disabled { color: var(--muted); background: var(--bg); cursor: default; border-color: var(--line); }
 td.cell.copied { outline: 2px dashed #1a6; outline-offset: -2px; }
@@ -970,30 +972,64 @@ table.grid.inline svg.chart { height: 24px; }
 .crumbs .hint { margin-left: auto; }
 
 /* ---- Parameters (§6): a grid's named values, outside its cells ------------- */
-.params-strip { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 3px 10px;
-  font-size: 12px; border-bottom: 1px solid var(--line); background: var(--head); }
-.params-label { color: var(--muted); }
-.param { display: inline-flex; align-items: center; gap: 3px; padding: 1px 2px 1px 6px;
-  border: 1px solid var(--line); border-radius: 4px; background: var(--panel); }
-.param-name { font-family: var(--mono); font-weight: 600; cursor: pointer;
-  background-image: linear-gradient(135deg, var(--accent) 0 4px, transparent 4px); padding-left: 6px; }
-.param .eq { color: var(--muted); }
-.param-value, .param-add { font: 12px var(--mono); padding: 1px 4px; border: 1px solid transparent;
-  border-radius: 3px; background: transparent; color: var(--text); }
-.param-value:hover, .param-value:focus, .param-add:focus { border-color: var(--line); background: var(--bg); outline: none; }
-.param-value.bound { color: var(--accent); font-weight: 600; }
+/* The Inputs dialog: over the grid, left of the side panel (--side, its width). The layer is .main's
+   height and no width, so it takes no room and no clicks, and the dialog fits in it. Under the menus (20)
+   and messages (31 on), over what's drawn in the grid. */
+.params-layer { order: -1; position: relative; flex: none; width: 0; }
+.params-dialog { --w: max(480px, min(1200px, calc(100vw - var(--side, 0px) - 40px)));
+  position: absolute; top: clamp(0px, var(--top, 8px), max(0px, calc(100% - 158px))); left: clamp(0px, var(--left, 8px), max(0px, calc(100vw - var(--w))));
+  z-index: 19; box-sizing: border-box; display: flex; flex-direction: column;
+  width: var(--w); max-height: max(150px, calc(100% - max(0px, var(--top, 8px)) - 8px));
+  font-size: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, .25); }
+.params-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 5px 6px 5px 12px; cursor: move;
+  border-bottom: 1px solid var(--line); background: var(--head); border-radius: 6px 6px 0 0; }
+.params-head h3 { margin: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.params-head .params-hide { margin-left: auto; }
+.params-hide, .param-remove { border: none; background: none; color: var(--muted); padding: 0 6px; font-size: 14px; cursor: pointer; }
+.params-hide:hover { color: var(--text); }
+.param-remove:hover { color: var(--err); }
+/* a row per input, its parts in the same columns in every row */
+.params-rows { flex: 0 1 auto; min-height: 0; overflow: auto; display: grid; align-content: start;
+  grid-template-columns: fit-content(16em) minmax(9em, 1fr) minmax(10em, 3.2fr) minmax(9em, 1.1fr) auto; column-gap: 8px; }
+.params-cols, .param { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: baseline; padding: 0 6px 0 12px; }
+.params-cols { position: sticky; top: 0; z-index: 2; padding-top: 4px; padding-bottom: 4px; font-size: 11px; color: var(--muted);
+  background: var(--panel); border-bottom: 1px solid var(--line); }
+/* (in line with the fields' text) */
+.params-cols span { padding-left: 5px; }
+.param { padding-top: 3px; padding-bottom: 3px; border-bottom: 1px solid color-mix(in srgb, var(--line) 50%, transparent); }
+.param:last-child { border-bottom: none; }
+.param:hover { background: color-mix(in srgb, var(--head) 60%, transparent); }
+.param-name { font-family: var(--mono); font-weight: 600; cursor: pointer; justify-self: start; overflow-wrap: anywhere;
+  background: linear-gradient(135deg, var(--accent) 0 4px, transparent 4px) no-repeat; padding-left: 6px; }
+.param-value, .param-about, .param-add { box-sizing: border-box; min-width: 0; font: 12px var(--mono); padding: 2px 4px;
+  border: 1px solid transparent; border-radius: 3px; background: transparent; color: var(--text); text-overflow: ellipsis; }
+.param-value, .param-about { width: 100%; }
+.param-about { font-family: inherit; font-style: italic; color: var(--muted); }
+.param-value:hover, .param-value:focus, .param-add:focus, .param-about:hover, .param-about:focus {
+  border-color: var(--line); background: var(--bg); outline: none; }
+.param-about:hover, .param-about:focus { color: var(--text); }
+.param-value.given { color: var(--muted); }
 .param-value.has-error { color: var(--err); }
 .param-value.locked { cursor: not-allowed; }
 .param-value.locked:hover, .param-value.locked:focus { border-color: transparent; background: transparent; }
-.param-add { width: 17ch; border-color: var(--line); border-style: dashed; }
-.param-remove { border: none; background: none; color: var(--muted); padding: 0 4px; cursor: pointer; }
-/* a formula check on the parameter (§26): the checks' colour, as a cell's corner */
-.param.lint { border-color: var(--lint); box-shadow: inset 3px 0 0 var(--lint); }
-.param.lint.review { border-color: var(--lint-review); box-shadow: inset 3px 0 0 var(--lint-review); }
+.param-grid { font: 12px var(--mono); padding: 2px 5px; color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.param-taking { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.param-takes { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px;
+  color: var(--muted); border: 1px solid var(--line); border-radius: 8px; padding: 0 5px; }
+/* (P300) muted until it's said */
+.param-takes-choice { flex: 1 1 8em; min-width: 0; font-size: 11px; color: var(--muted); background: transparent;
+  border: 1px solid var(--line); border-radius: 8px; padding: 1px 2px; text-overflow: ellipsis; }
+.param-takes-choice.set { color: var(--text); border-color: var(--accent); }
+/* under its row: its own value refused, why; a fix */
+.param-below { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 1px 5px 3px; }
+.param-refused { color: var(--err); font-size: 11px; }
 .param-fix { font-size: 11px; padding: 0 6px; }
-.param-grid { font: 12px var(--mono); padding: 1px 4px; color: var(--accent); }
-.param-remove:hover { color: var(--err); }
-.params-strip .params-hide { margin-left: auto; font-size: 11px; padding: 0 8px; }
+/* a formula check on the parameter (§26): the checks' colour, as a cell's corner */
+.param.lint { box-shadow: inset 3px 0 0 var(--lint); }
+.param.lint.review { box-shadow: inset 3px 0 0 var(--lint-review); }
+.params-foot { flex: none; padding: 6px 12px; border-top: 1px solid var(--line); }
+.param-add { width: 100%; border-color: var(--line); border-style: dashed; }
 table.inputs { border-collapse: collapse; width: 100%; }
 a.make-input { margin-left: 8px; font-size: 11px; color: var(--accent); }
 .lint-warnings a { margin-left: 8px; }
@@ -1004,7 +1040,21 @@ table.inputs tr.to-set input.text-field { border-color: var(--lint); }
 /* the input's name and kind never break mid-word; the field takes the rest */
 table.inputs td:not(:last-child) { white-space: nowrap; }
 table.inputs td:last-child { width: 100%; }
-table.inputs td:last-child input { width: 100%; box-sizing: border-box; }
+table.inputs td:last-child input.text-field { width: 100%; box-sizing: border-box; }
+table.inputs td { vertical-align: top; }
+.input-give { display: flex; gap: 2px; align-items: center; }
+.input-give input.text-field { flex: 1; min-width: 0; }
+.fits-toggle { padding: 0 5px; font-size: 11px; line-height: 16px; }
+.fits-toggle.on { background: var(--sel, #e8f0fe); }
+.input-fits { border: 1px solid var(--line); border-radius: 4px; padding: 3px 6px; margin: 2px 0; font-size: 12px; white-space: normal; }
+.input-fits .fit-list { list-style: none; margin: 2px 0 0; padding: 0; max-height: 14em; overflow-y: auto; }
+.input-fits .fit-list li { padding: 1px 0; }
+.input-fits .input-matches { margin-top: 3px; }
+table.inputs .grant { font-size: 11px; color: var(--muted); white-space: nowrap; }
+table.inputs .grant input { width: auto; vertical-align: middle; margin: 0 3px 0 0; }
+.lib-templates { margin: 6px 0; }
+.lib-templates > div > button { margin-left: 6px; }
+.lib-template-list { margin: 3px 0 0; padding-left: 1.2em; }
 input.text-field { font: 12px var(--mono); padding: 1px 4px; background: var(--bg); color: var(--text);
   border: 1px solid var(--line); border-radius: 3px; min-width: 14ch; }
 input.text-field:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
@@ -1033,6 +1083,21 @@ button.grid-link { padding: 0 8px; font-size: 12px; border-radius: 10px; color: 
 .grid-window.windowed > table.grid.inline > thead th.corner { left: 0; z-index: 3; }
 td.cell { scroll-margin-top: 24px; scroll-margin-left: 42px; }
 table.grid.inline td.cell { scroll-margin-top: 16px; scroll-margin-left: 18px; }
+/* Frozen rows and columns cover this much of the main view (measured:
+   draw/set-frozen-tops!), so a cell scrolled into view, in the grid or in
+   one drawn in a cell, stops clear of them. The frozen cells themselves
+   are always in view: moving along them scrolls nothing. */
+.grid-scroll { scroll-padding-top: var(--frz-h, 0px); scroll-padding-left: var(--frz-w, 0px); }
+table.grid:not(.inline) > tbody > tr.frz-r > td.cell { scroll-margin-top: calc(24px - var(--frz-h, 0px)); }
+table.grid.frz-c1:not(.inline) > tbody > tr > td.cell:nth-of-type(-n+1) { scroll-margin-left: calc(42px - var(--frz-w, 0px)); }
+table.grid.frz-c2:not(.inline) > tbody > tr > td.cell:nth-of-type(-n+2) { scroll-margin-left: calc(42px - var(--frz-w, 0px)); }
+table.grid.frz-c3:not(.inline) > tbody > tr > td.cell:nth-of-type(-n+3) { scroll-margin-left: calc(42px - var(--frz-w, 0px)); }
+table.grid.frz-c4:not(.inline) > tbody > tr > td.cell:nth-of-type(-n+4) { scroll-margin-left: calc(42px - var(--frz-w, 0px)); }
+table.grid.frz-c5:not(.inline) > tbody > tr > td.cell:nth-of-type(-n+5) { scroll-margin-left: calc(42px - var(--frz-w, 0px)); }
+table.grid.frz-c6:not(.inline) > tbody > tr > td.cell:nth-of-type(-n+6) { scroll-margin-left: calc(42px - var(--frz-w, 0px)); }
+table.grid.frz-c7:not(.inline) > tbody > tr > td.cell:nth-of-type(-n+7) { scroll-margin-left: calc(42px - var(--frz-w, 0px)); }
+table.grid.frz-c8:not(.inline) > tbody > tr > td.cell:nth-of-type(-n+8) { scroll-margin-left: calc(42px - var(--frz-w, 0px)); }
+table.grid.frz-c9:not(.inline) > tbody > tr > td.cell:nth-of-type(-n+9) { scroll-margin-left: calc(42px - var(--frz-w, 0px)); }
 .links.users { flex-direction: column; gap: 2px; }
 .links .via { font-family: var(--mono); font-size: 11px; }
 
@@ -1130,7 +1195,7 @@ a.flag.lint-count { --flag: var(--lint); --flag-tint: var(--lint-tint); --flag-e
 a.flag.lint-count.review { --flag: var(--lint); --flag-tint: transparent; --flag-edge: var(--lint-review); font-weight: 500; }
 a.flag.comment-count { --flag: var(--comment); --flag-tint: var(--comment-tint); --flag-edge: var(--comment); }
 /* (P368) keys wanted: a key field not given, a web request waiting for one */
-a.flag.key-count { --flag: var(--unit); --flag-tint: var(--unit-tint); --flag-edge: var(--unit); }
+a.flag.key-count, a.flag.address-count { --flag: var(--unit); --flag-tint: var(--unit-tint); --flag-edge: var(--unit); }
 /* tests all passing: a quiet green, no tag */
 a.flag.test-count.pass { color: var(--good); background: none; box-shadow: none; }
 .lint-warnings { margin: 2px 0 0; padding-left: 16px; list-style: none; }
@@ -1158,6 +1223,18 @@ ul.go-refs li { display: flex; gap: 6px; align-items: baseline; padding: 2px 4px
 ul.go-refs li:hover { background: var(--head); }
 ul.go-refs code { color: var(--accent); }
 .hint { font-size: 12px; }
+/* (P46) the Conflicts tab: what a merge left to choose */
+.conflicts { display: flex; flex-direction: column; gap: 8px; }
+.conflict { border: 1px solid var(--line, #ddd); border-left: 4px solid #a03cc8; border-radius: 4px; padding: 6px 8px; }
+.conflict.current { background: var(--sel-bg); }
+.conflict p { margin: 4px 0; }
+.conflict dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 10px; margin: 6px 0; }
+.conflict dt { color: var(--muted); }
+.conflict dd { margin: 0; min-width: 0; }
+.conflict pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 160px; overflow-y: auto; font-size: 12px; }
+.conflict-choice { display: flex; gap: 6px; }
+.conflict-refused { color: #b3261e; }
+
 /* (P46) the Differences tab: from the sheet to the file compared with */
 .compare { display: flex; flex-direction: column; gap: 6px; }
 .compare-head { display: flex; gap: 8px; align-items: baseline; justify-content: space-between; }
@@ -1260,15 +1337,18 @@ table.profile-table code { font-size: 11px; color: var(--muted); word-break: bre
 /* ---- Map tab (DESIGN.md §24) ---------------------------------------------- */
 :root { --dm-const: #eef4ea; --dm-const-edge: #86a875; --dm-formula: #eaf1fd; --dm-formula-edge: #6f94d6;
   --dm-grid: #f5eefb; --dm-grid-edge: #9b72c4; --dm-ext: #f2f0eb; --dm-ext-edge: #a39e93;
-  --dm-edge: #a8a399; --dm-chain: #c29200; }
+  --dm-edge: #a8a399; --dm-chain: #c29200;
+  --dm-all: #cfeadb; --dm-some: #fbeec0; --dm-none: #f9d8cc; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) { --dm-const: #222d1e; --dm-const-edge: #7fa36c; --dm-formula: #1e283a;
     --dm-formula-edge: #6f9bea; --dm-grid: #2b2235; --dm-grid-edge: #b08ad8; --dm-ext: #2a2927;
-    --dm-ext-edge: #8a857b; --dm-edge: #6f6b63; --dm-chain: #f0c43c; }
+    --dm-ext-edge: #8a857b; --dm-edge: #6f6b63; --dm-chain: #f0c43c;
+    --dm-all: #1f4a34; --dm-some: #4d4214; --dm-none: #5a2c20; }
 }
 :root[data-theme="dark"] { --dm-const: #222d1e; --dm-const-edge: #7fa36c; --dm-formula: #1e283a;
   --dm-formula-edge: #6f9bea; --dm-grid: #2b2235; --dm-grid-edge: #b08ad8; --dm-ext: #2a2927;
-  --dm-ext-edge: #8a857b; --dm-edge: #6f6b63; --dm-chain: #f0c43c; }
+  --dm-ext-edge: #8a857b; --dm-edge: #6f6b63; --dm-chain: #f0c43c;
+    --dm-all: #1f4a34; --dm-some: #4d4214; --dm-none: #5a2c20; }
 .depmap { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
 .depmap p { margin: 0; }
 .dm-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -1290,8 +1370,14 @@ table.profile-table code { font-size: 11px; color: var(--muted); word-break: bre
 .dm-node rect { fill: var(--dm-formula); stroke: var(--dm-formula-edge); stroke-width: 1.2; }
 .dm-node.const rect { fill: var(--dm-const); stroke: var(--dm-const-edge); }
 .dm-node.grid rect { fill: var(--dm-grid); stroke: var(--dm-grid-edge); stroke-width: 1.6; }
+.dm-node.table rect { fill: var(--dm-const); stroke: var(--dm-const-edge); stroke-width: 2.2; }
 .dm-node.ext rect { fill: var(--dm-ext); stroke: var(--dm-ext-edge); stroke-dasharray: 4 3; }
 .dm-node.empty rect { fill: none; stroke: var(--dm-ext-edge); stroke-dasharray: 2 2; }
+.dm-node.cover-all rect { fill: var(--dm-all); }
+.dm-node.cover-some rect { fill: var(--dm-some); }
+.dm-node.cover-none rect { fill: var(--dm-none); }
+.dm-node.cover-na rect { fill: var(--bg); }
+.dm-node text.dm-mark { font-size: 13px; }
 .dm-node.chain rect { stroke: var(--dm-chain); stroke-width: 2.2; }
 /* after the chain: a node on it with an error stays red (the chain still
    shows in its arrows) */
@@ -1299,6 +1385,9 @@ table.profile-table code { font-size: 11px; color: var(--muted); word-break: bre
 .dm-node.passed rect { stroke: var(--err); stroke-dasharray: 3 2; }
 .dm-node.selected rect { stroke: var(--accent); stroke-width: 3; }
 .dm-node text { fill: var(--text); font-family: var(--mono); font-size: 11.5px; pointer-events: none; }
+/* a name, or a guess at one from the text around it (italic: a guess) */
+.dm-node text.named, .dm-node text.guess { font-family: var(--sans, inherit); font-size: 12px; }
+.dm-node text.guess { font-style: italic; }
 .dm-node.dim, .dm-edge.dim { opacity: .2; }
 .dm-edge { fill: none; stroke: var(--dm-edge); }
 .dm-edge.range { stroke-dasharray: 5 3; }
@@ -1307,6 +1396,50 @@ table.profile-table code { font-size: 11px; color: var(--muted); word-break: bre
 marker path.arrow { fill: var(--dm-edge); }
 marker path.arrow.chain { fill: var(--dm-chain); }
 marker path.arrow.hi { fill: var(--accent); }
+/* the blocks (P607) */
+/* see-through, so a wire passing under a box isn't taken for one
+   leaving it */
+.dm-node.dm-block rect { fill: var(--dm-grid); fill-opacity: .72; stroke: var(--dm-grid-edge); stroke-width: 1.4; }
+.dm-node.dm-block.grid rect { stroke-dasharray: 5 3; }
+.dm-node.dm-block.host rect, .dm-node.dm-block.gives rect, .dm-node.dm-block.given rect,
+.dm-node.dm-block.ext rect { fill: var(--bg); stroke: var(--dm-ext-edge); stroke-dasharray: 4 3; }
+.dm-node.dm-block.selected rect { stroke: var(--accent); stroke-width: 3; }
+.dm-node.dm-block rect.dm-here { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 4 3; }
+.dm-block-head { stroke: var(--dm-grid-edge); stroke-width: 1; opacity: .6; }
+/* a node that opens a map of its own: a card under it, as a stack */
+.dm-node path.dm-stack { fill: var(--dm-grid); stroke: var(--dm-grid-edge); stroke-width: 1.2; stroke-linejoin: round; }
+.dm-node.ext path.dm-stack { fill: var(--dm-ext); stroke: var(--dm-ext-edge); }
+.dm-node text.dm-block-title { font-weight: 600; font-family: var(--sans, inherit); font-size: 12px; }
+.dm-port { cursor: pointer; }
+.dm-port circle { fill: var(--dm-edge); stroke: var(--bg); stroke-width: 1.5; }
+.dm-port.default circle { fill: var(--bg); stroke: var(--dm-edge); stroke-dasharray: 2 1.5; }
+.dm-port.value circle, .dm-port.formula circle { fill: var(--bg); stroke: var(--dm-edge); stroke-width: 1.8; }
+.dm-port.default text { fill: var(--muted); }
+.dm-node .dm-port text { pointer-events: auto; font-size: 11px; }
+.dm-port:hover text { fill: var(--accent); text-decoration: underline; }
+.dm-edge.dm-wire { stroke-width: 1.6; }
+/* (P609) a wire dragged between ports; a port's wider grip */
+.dm-port circle.dm-hit { fill: transparent; stroke: none; }
+.dm-port:hover circle:not(.dm-hit) { stroke: var(--accent); stroke-width: 2; }
+.dm-band { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 5 3; pointer-events: none; }
+.dm-band.off { display: none; }
+.dm-port.err circle:not(.dm-hit) { fill: var(--err); stroke: var(--err); }
+/* what a block gives that nothing on the map is wired from, folded into a row */
+.dm-fold { cursor: pointer; }
+.dm-fold rect.dm-hit { fill: transparent; stroke: none; }
+.dm-node .dm-fold text { pointer-events: auto; font-size: 11px; fill: var(--muted); font-style: italic; }
+.dm-fold:hover text { fill: var(--accent); text-decoration: underline; }
+.dm-port.err text { fill: var(--err); }
+/* (P617) while a wire is dragged: where it fits, lit; where it doesn't, dimmed */
+.dm-port.fit circle:not(.dm-hit) { fill: var(--accent); stroke: var(--accent); stroke-width: 2.5; }
+.dm-port.fit text { fill: var(--accent); font-weight: 600; }
+.dm-port.misfit { opacity: 0.3; }
+.dm-port.misfit, .dm-port.misfit text { cursor: not-allowed; }
+.dm-wired { padding: 4px 8px; border-radius: 4px; background: var(--sel-bg); margin: 2px 0; }
+.dm-wired.refused { color: var(--err); }
+.dm-edge.dm-reach { stroke: var(--err); stroke-width: 1.8; stroke-dasharray: 5 3; }
+.dm-reach-note { color: var(--err); }
+ul.dm-ports { margin: 2px 0; padding-left: 16px; }
 .dm-here { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 4 3; pointer-events: none; }
 .dm-details { border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; display: flex;
   flex-direction: column; gap: 4px; background: var(--panel); }
@@ -1325,6 +1458,7 @@ code.dm-src { font-size: 11.5px; word-break: break-all; }
 .tests-tab .test-summary .fail { color: var(--test-fail); }
 .tests-tab .test-summary .error { color: var(--warn); }
 .tests-tab .test-summary .pass { color: var(--good); }
+.tests-tab p.coverage { margin: 0 0 6px; font-size: 12px; }
 ul.test-list { list-style: none; margin: 0 0 6px; padding: 0; font-size: 12px; }
 ul.test-list li { display: flex; gap: 6px; align-items: baseline; padding: 2px 0; border-bottom: 1px solid var(--line); }
 ul.test-list .icon, .test-case .icon { width: 1.1em; flex: none; text-align: center; font-weight: 700; }
@@ -1599,6 +1733,9 @@ table.grid th.row-head.shown { box-shadow: inset -3px 0 0 var(--accent); }
 .examples-pop { width: 340px; }
 .examples-pop button.example { display: flex; flex-direction: column; gap: 2px; white-space: normal; }
 .examples-pop button.example .muted { font-size: 11.5px; }
+.export-pop { width: 340px; }
+.export-pop button.example { display: flex; flex-direction: column; gap: 2px; white-space: normal; }
+.export-pop button.example .muted { font-size: 11.5px; }
 /* a dialog over everything: opening a library file */
 .modal-back { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.25); display: flex;
   align-items: flex-start; justify-content: center; padding-top: 12vh; }
@@ -1673,7 +1810,7 @@ table.grid th.row-head.shown { box-shadow: inset -3px 0 0 var(--accent); }
 .data-columns td { padding: 1px 8px 1px 0; vertical-align: baseline; }
 .data-columns .key { color: var(--accent); }
 /* (P357, P369, P370) the sheet's own database's schema, edited under a table */
-.data-schema { margin: 2px 0 8px 16px; font-size: 12px; }
+.data-schema, .data-opens { margin: 2px 0 8px 16px; font-size: 12px; }
 .data-schema-part { margin: 4px 0; }
 .data-schema-list { margin: 2px 0; padding-left: 16px; }
 .data-schema-sql { margin: 2px 0; padding: 4px 6px; white-space: pre-wrap; font: 11px var(--mono); background: var(--head); border: 1px solid var(--line); border-radius: 3px; }
@@ -1877,12 +2014,38 @@ ol.steps-list .recipe-editor { margin: 0; border-top-left-radius: 0; border-top-
 .steps-formless { margin: 2px 0 6px; padding: 6px 8px; border: 1px solid var(--line); border-top: none;
   border-radius: 0 0 6px 6px; }
 .steps-formless .steps-form-tools { margin-top: 4px; }
+/* under item 0, the table the steps start from: where it comes from, and the
+   steps it has been through */
+button.steps-item.source.open { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.steps-source code { font-family: var(--mono); font-size: 11.5px; overflow-wrap: anywhere; }
+.steps-source .hint { margin: 2px 0 0; }
+/* what a filter's cells hold now, after its line */
+.steps-item .steps-now { margin-left: 6px; color: var(--muted); font-size: 11.5px; }
+/* where a query's rows come into the sheet, between its steps and the sheet's */
+ol.steps-list > li.steps-line { border-top: 2px solid var(--accent); margin: 4px 0 2px; }
+button.steps-line-said { display: block; width: 100%; padding: 2px 4px 3px; border: none; border-radius: 0 0 4px 4px; background: none;
+  color: var(--muted); font: inherit; font-size: 11.5px; text-align: left; cursor: pointer; }
+button.steps-line-said:hover { background: color-mix(in srgb, var(--sel-bg) 55%, var(--panel)); }
+button.steps-line-said:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+button.steps-line-said.on { background: var(--sel-bg); color: var(--text); }
+ol.steps-source-list { margin: 4px 0; padding-left: 1.6em; }
+ol.steps-source-list > li { margin: 0 0 4px; overflow-wrap: anywhere; }
+ol.steps-source-list button.link { padding: 0; border: none; background: none; color: var(--accent); cursor: pointer; font: inherit;
+  text-align: left; white-space: normal; }
+ol.steps-source-list button.link:hover { text-decoration: underline; }
 /* a chip selected: the cell shows the table after that step, in the sheet (recdep.ui.stepsview) */
-td.cell.steps-shown-cell { position: relative; overflow: visible; z-index: 30; }
+td.cell.steps-shown-cell { position: relative; overflow: visible; z-index: 18; }
 /* drawn over the cell and its neighbours while shown, as big as the table needs (a long one scrolls) */
 .steps-shown { position: absolute; top: 0; left: 0; min-width: 100%; width: max-content; max-width: 70vw;
   max-height: 22em; overflow: auto; font-size: 12px; background: var(--panel); text-align: left;
   border: 2px dashed var(--accent); box-shadow: 0 4px 14px rgba(0, 0, 0, .18); }
+/* the cell's own grid is the one open: over it, staying put as it scrolls */
+.steps-shown-over { position: sticky; top: 0; left: 0; height: 0; width: 0; z-index: 18; }
+.steps-shown-over .steps-shown { min-width: 0; max-height: 70vh; }
+/* a block's input given by steps, the block open: under the input's row, in the Inputs dialog */
+.param.step-shown { outline: 2px dashed var(--accent); outline-offset: -2px; }
+.steps-shown-input { grid-column: 1 / -1; min-width: 0; padding: 4px 0; }
+.steps-shown-input .steps-shown { position: static; min-width: 0; max-width: 100%; box-sizing: border-box; max-height: 40vh; }
 /* (P382) ⤢ on a heading opens a column of lists or records */
 button.steps-unnest { margin-left: 4px; padding: 0 4px; border: 1px solid var(--line); border-radius: 3px;
   background: var(--bg); color: var(--accent); font-size: 11px; line-height: 14px; cursor: pointer; }
@@ -2109,6 +2272,10 @@ pre.repl-error { color: var(--err); }
   overflow: hidden; text-overflow: ellipsis; border: 1px solid transparent; background: none; cursor: pointer; }
 .shelf-tab .shelf-row:hover { border-color: var(--accent); }
 .shelf-tab .shelf-row.picked { border-color: var(--accent); }
+.shelf-tab .shelf-row.block-row { white-space: normal; }
+.shelf-tab .block-refused { display: block; }
+/* (P618) a block fitting the selection: said beside its name */
+.shelf-tab .block-fit { color: var(--accent, #2563eb); }
 .shelf-tab .shelf-template.picked { border: 1px solid var(--accent); border-radius: 4px; padding: 6px 8px; margin: 4px 0; }
 .shelf-tab .shelf-misses { font-size: 12px; margin: 2px 0 4px; }
 .shelf-tab .shelf-misses summary { cursor: pointer; }
@@ -2279,14 +2446,7 @@ select.steps-add.ready { outline: 2px solid var(--accent); outline-offset: 1px; 
 .instance-state-table td { padding: 0 2px; border: 1px solid var(--line); min-width: 60px; }
 .instance-state-note { font-size: 11.5px; margin: 2px 0; }
 .input-matches .warn { color: var(--warn); }
-/* (P294) a parameter's wiring in the strip */
-.param-takes { font-size: 11px; color: var(--muted); border: 1px solid var(--border, #ccc); border-radius: 8px; padding: 0 5px; margin-left: 4px; }
-.param-from { color: var(--muted); margin: 0 3px 0 6px; }
-/* (P300) what a parameter takes: muted until said; refused, why, beside it */
-.param-takes-choice { font-size: 11px; color: var(--muted); background: transparent; border: 1px solid var(--line); border-radius: 8px; padding: 0 2px; margin-left: 4px; max-width: 14em; }
-.param-takes-choice.set { color: var(--text); border-color: var(--accent); }
-.param-refused { color: var(--err); font-size: 11px; margin-left: 6px; max-width: 40em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.param-binding { font-family: var(--mono, monospace); font-size: 12px; }
+.input-about { font-size: 11px; white-space: normal; }
 .param .input-matches { margin-left: 6px; }
 .param .input-matches .warn { color: var(--warn); }
 .param .grant { margin-left: 6px; font-size: 11px; color: var(--muted); white-space: nowrap; }
@@ -2341,6 +2501,7 @@ select.steps-add.ready { outline: 2px solid var(--accent); outline-offset: 1px; 
 .compile-panel .compile-default.off { color: var(--muted, #999); }
 .compile-panel .compile-naming input { flex: 1 1 auto; min-width: 0; }
 .compile-panel .compile-more, .compile-panel .compile-note { font-size: 11.5px; margin: 2px 0 6px 19px; }
+.compile-panel .compile-copied { font-size: 12px; margin: 6px 0; padding: 5px 8px; border-left: 3px solid var(--warn); }
 .compile-panel .compile-refusals { color: var(--error, #c0392b); font-size: 12px; }
 .compile-panel .compile-refusals ul { margin: 2px 0 6px; padding-left: 18px; }
 .compile-panel .compile-name-problem { color: var(--error, #c0392b); font-size: 11px; margin-left: 19px; }

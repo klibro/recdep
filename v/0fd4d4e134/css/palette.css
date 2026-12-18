@@ -1,0 +1,99 @@
+/* RecDep's colours, light and dark: RecDep's stylesheet imports this, and
+   the server's own pages (Home, admin, sign-in) use it too (recdep.proxy.frame). */
+/* Light and dark (ui/theme): the system's choice, unless the toolbar's
+   picker sets data-theme on <html>. color-scheme makes the browser's own
+   parts (scrollbars, drop-downs, checkboxes, date pickers) follow. */
+:root { color-scheme: light dark; }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+:root {
+  --bg: #fafaf8; --panel: #ffffff; --line: #dedbd4; --head: #f0eee9;
+  --text: #22211f; --muted: #8a867d; --accent: #2f6fdb; --sel-bg: #eaf1fd;
+  --err: #c0392b; --err-bg: #fdecea; --pos: #4a7fd6; --neg: #d6694a;
+  --array-edge: #7fa6e8;
+  /* the frame round cells open to typing in a protected grid (P193): a
+     quiet sage, a hue nothing else on a cell uses */
+  --open-edge: #8aa58c;
+  /* What's flagged, one hue each, the same wherever it shows: the cell's
+     corner (and edge), its count in the status bar, the Outline and the
+     Formats tab, and the tabs that list them. Errors red, failing
+     validation magenta, failing tests violet, units amber, unsettled
+     cycles teal, formula checks green; comments, which aren't wrong, gold. (--warn, --good and --bad, below,
+     are the renderers'.) */
+  --err-edge: rgba(192, 57, 43, .75);
+  --invalid: #b8237a; --invalid-edge: rgba(184, 35, 122, .75); --invalid-tint: rgba(184, 35, 122, .10);
+  --test-fail: #6f3fd6; --test-fail-tint: rgba(111, 63, 214, .10);
+  --unit: #c76d00; --unit-tint: rgba(199, 109, 0, .12);
+  --unsettled: #0a8696; --unsettled-tint: rgba(10, 134, 150, .11);
+  --lint: #1e8e3e; --lint-tint: rgba(30, 142, 62, .1); --lint-review: rgba(30, 142, 62, .45);
+  --comment: #a57a00; --comment-tint: rgba(196, 146, 0, .12);
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  /* code: CodeMirror's default highlighting (editor.cljs) */
+  --syn-meta: #404740; --syn-keyword: #708; --syn-atom: #219; --syn-literal: #164;
+  --syn-string: #a11; --syn-regexp: #e40; --syn-definition: #00f; --syn-local: #30a;
+  --syn-type: #085; --syn-class: #167; --syn-special: #256; --syn-property: #00c;
+  --syn-comment: #940; --syn-invalid: #f00;
+  /* references in a formula, and the outlines on their cells (assist) */
+  --ref-0: #2f6fdb; --ref-1: #d6336c; --ref-2: #2b8a3e; --ref-3: #ae3ec9;
+  --ref-4: #e8590c; --ref-5: #1098ad; --ref-6: #a07a12; --ref-7: #5c7cfa;
+  /* brackets in code by depth, and the pair at the cursor (editor.cljs) */
+  --paren-0: #9c5f00; --paren-1: #c2185b; --paren-2: #1565c0;
+  --paren-3: #2e7d32; --paren-4: #7b1fa2; --paren-5: #00838f;
+  --paren-match-bg: rgba(34, 33, 31, .12); --paren-match-edge: rgba(34, 33, 31, .7);
+  /* (P337) buttons: raised off the page and the cells, with a deeper
+     bottom edge, so they read as things to press */
+  --btn-bg: #e9e6df; --btn-hover: #dfdbd2; --btn-down: #d3cec3;
+  --btn-edge: #b9b4a9; --btn-edge-low: #918b7e;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #1b1b1a; --panel: #232322; --line: #3a3936; --head: #2b2a28;
+    --text: #e8e6e1; --muted: #9a968d; --accent: #6fa0ff; --sel-bg: #263449;
+    --err: #ff7b6b; --err-bg: #3a2220; --pos: #6f9bea; --neg: #e8866a;
+    --array-edge: #4d6fa8;
+    --open-edge: #6f8f72;
+    --err-edge: rgba(255, 123, 107, .8);
+    --invalid: #f070c0; --invalid-edge: rgba(240, 112, 192, .8); --invalid-tint: rgba(240, 112, 192, .16);
+    --test-fail: #ad8cff; --test-fail-tint: rgba(173, 140, 255, .16);
+    --unit: #f5a442; --unit-tint: rgba(245, 164, 66, .16);
+    --unsettled: #3cc6d6; --unsettled-tint: rgba(60, 198, 214, .15);
+    --lint: #5cc878; --lint-tint: rgba(92, 200, 120, .14); --lint-review: rgba(92, 200, 120, .5);
+    --comment: #f0c540; --comment-tint: rgba(240, 197, 64, .15);
+    --syn-meta: #a8b0a8; --syn-keyword: #d68cf0; --syn-atom: #7fb2ff; --syn-literal: #6fd39a;
+    --syn-string: #ff8f80; --syn-regexp: #ffa45c; --syn-definition: #8fb0ff; --syn-local: #b39cff;
+    --syn-type: #5fd3b4; --syn-class: #6cc6d6; --syn-special: #7cc4e8; --syn-property: #8fb0ff;
+    --syn-comment: #d9a35c; --syn-invalid: #ff6b6b;
+    --ref-0: #6fa0ff; --ref-1: #f06595; --ref-2: #51cf66; --ref-3: #cc5de8;
+    --ref-4: #ff922b; --ref-5: #3bc9db; --ref-6: #e0b84a; --ref-7: #91a7ff;
+    --paren-0: #ffd54f; --paren-1: #f48fb1; --paren-2: #64b5f6;
+    --paren-3: #81c784; --paren-4: #ce93d8; --paren-5: #4dd0e1;
+    --paren-match-bg: rgba(232, 230, 225, .2); --paren-match-edge: rgba(232, 230, 225, .85);
+    --btn-bg: #3a3936; --btn-hover: #45443f; --btn-down: #2f2e2b;
+    --btn-edge: #5c5a54; --btn-edge-low: #121211;
+  }
+}
+:root[data-theme="dark"] {
+    --bg: #1b1b1a; --panel: #232322; --line: #3a3936; --head: #2b2a28;
+    --text: #e8e6e1; --muted: #9a968d; --accent: #6fa0ff; --sel-bg: #263449;
+    --err: #ff7b6b; --err-bg: #3a2220; --pos: #6f9bea; --neg: #e8866a;
+    --array-edge: #4d6fa8;
+    --open-edge: #6f8f72;
+    --err-edge: rgba(255, 123, 107, .8);
+    --invalid: #f070c0; --invalid-edge: rgba(240, 112, 192, .8); --invalid-tint: rgba(240, 112, 192, .16);
+    --test-fail: #ad8cff; --test-fail-tint: rgba(173, 140, 255, .16);
+    --unit: #f5a442; --unit-tint: rgba(245, 164, 66, .16);
+    --unsettled: #3cc6d6; --unsettled-tint: rgba(60, 198, 214, .15);
+    --lint: #5cc878; --lint-tint: rgba(92, 200, 120, .14); --lint-review: rgba(92, 200, 120, .5);
+    --comment: #f0c540; --comment-tint: rgba(240, 197, 64, .15);
+    --syn-meta: #a8b0a8; --syn-keyword: #d68cf0; --syn-atom: #7fb2ff; --syn-literal: #6fd39a;
+    --syn-string: #ff8f80; --syn-regexp: #ffa45c; --syn-definition: #8fb0ff; --syn-local: #b39cff;
+    --syn-type: #5fd3b4; --syn-class: #6cc6d6; --syn-special: #7cc4e8; --syn-property: #8fb0ff;
+    --syn-comment: #d9a35c; --syn-invalid: #ff6b6b;
+    --ref-0: #6fa0ff; --ref-1: #f06595; --ref-2: #51cf66; --ref-3: #cc5de8;
+    --ref-4: #ff922b; --ref-5: #3bc9db; --ref-6: #e0b84a; --ref-7: #91a7ff;
+    --paren-0: #ffd54f; --paren-1: #f48fb1; --paren-2: #64b5f6;
+    --paren-3: #81c784; --paren-4: #ce93d8; --paren-5: #4dd0e1;
+    --paren-match-bg: rgba(232, 230, 225, .2); --paren-match-edge: rgba(232, 230, 225, .85);
+    --btn-bg: #3a3936; --btn-hover: #45443f; --btn-down: #2f2e2b;
+    --btn-edge: #5c5a54; --btn-edge-low: #121211;
+  }
